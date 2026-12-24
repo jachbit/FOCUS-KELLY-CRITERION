@@ -1,0 +1,13 @@
+backups/
+*.bak
+*_backup_*
+*_20[0-9][0-9][0-9][0-9][0-9][0-9]_*
+*.pdf
+.claude/
+.env
+*.token
+schwab_token.json
+tastytrade_token.json
+__pycache__/
+.DS_Store
+Thumbs.db
