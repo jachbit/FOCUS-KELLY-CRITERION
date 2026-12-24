@@ -4,6 +4,7 @@ Version and every worked number come from kelly-math.js, so the guide always mat
 Layout = jachbit_pdf_base.py (exact copy of _TEMPLATES/jachbit_pdf_base_template.py, do not edit here)."""
 import json
 import os
+import shutil
 import subprocess
 
 import jachbit_pdf_base as T
@@ -65,8 +66,7 @@ def build():
           "It sets the size. It does not tell you what to trade or when."), sp(4),
         *bullets("<b>As a ceiling:</b> Full Kelly is the most to risk, not a target. Half and Quarter Kelly are calmer.",
                  "<b>As a filter:</b> if Kelly is zero or below, the payoff does not cover the risk, so there is no trade."), sp(4),
-        P('Live page: <link href="https://jachbit.github.io/FOCUS-KELLY-CRITERION/">https://jachbit.github.io/FOCUS-KELLY-CRITERION/</link>', LINK_S),
-        P("On your PC: double-click start.bat (http://localhost:8148)."))
+        P('Live page: <link href="https://jachbit.github.io/FOCUS-KELLY-CRITERION/">https://jachbit.github.io/FOCUS-KELLY-CRITERION/</link>', LINK_S))
 
     sec("THE FORMULA",
         table(["Symbol", "Meaning"], [
@@ -144,12 +144,12 @@ def build():
             ["What does Save PDF save?", "On Capital Needed: that tab's sheet (FOCUS_Kelly_Capital_Needed_date_time.pdf). On the other tabs: the Calculator plan with the exit plan (FOCUS_Kelly_Criterion_date_time.pdf)"],
             ["Where are my numbers kept?", "Only in your browser. Each tab saves and resets its own"],
             ["The page shows an old version", "Press Ctrl+F5. Browsers can keep an old copy for up to 10 minutes after an update"],
-            ["Save PDF does nothing", "A box has a number that does not work. The page says which one under CHECK YOUR NUMBERS"],
-            ["How do I update this guide?", "Run python generate_guide.py. It reads the version and the numbers from the calculator itself"]], [.30, .70]))
+            ["Save PDF does nothing", "A box has a number that does not work. The page says which one under CHECK YOUR NUMBERS"]], [.30, .70]))
 
     doc.build(s, onFirstPage=T.on_page, onLaterPages=T.on_page)
     print(f"PDF generated: {out}")
     retire_older(out)
+    shutil.copyfile(out, os.path.join(HERE, "FOCUS_Kelly_User_Guide.pdf"))   # fixed name = the page's User Guide button
 
 
 if __name__ == "__main__":

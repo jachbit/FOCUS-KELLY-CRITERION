@@ -2,7 +2,7 @@
 
 - Static GitHub Pages page, no build, no server, no credentials. Local preview port 8148 (`start.bat`).
 - `kelly-math.js` = all math + the one `VERSION` constant; `app.js` = page, SVG chart, PDF; `index.html` = markup + CSS.
-- On every change: bump `VERSION` and the `?v=` on both script tags in `index.html` (stops a cached old script; the test checks they match), add a line to Version history (`index.html` How It Works tab) and `README.md`, run `node test_math.js`.
+- On every change: bump `VERSION` and the `?v=` on both script tags and the User Guide link in `index.html` (stops a cached old script; the test checks they match), add a line to Version history (`index.html` How It Works tab) and `README.md`, run `node test_math.js`.
 - Kelly's f is the share of capital LOST if the trade fails: risk per contract = (entry - stop) x multiplier, not the premium.
   Contracts always round down and are capped by the cash needed to buy them.
 - Capital Needed tab = `reverse()`: capital = amount at risk / (f x level), rounded up to the cent, never below the cost to buy; its fields start with `r`
@@ -14,5 +14,6 @@
   Win chance is labelled "needed", never "suggested" (it is a requirement, not a forecast).
 - PDF: jsPDF from `vendor/` (Latin-1 text only, via `L1()`), no solid fills, subtitle line, 3-line footer.
 - User Guide: `python generate_guide.py` -> `FOCUS_Kelly_User_Guide_<date>_<time>.pdf` (older copies go to `superceded PDF`). Version and worked numbers are read
-  from `kelly-math.js`; update its text when a feature changes, then re-run. PDFs are not in git.
+  from `kelly-math.js`; update its text when a feature changes, then re-run. The generator also writes the fixed-name
+  `FOCUS_Kelly_User_Guide.pdf` that the page's User Guide button opens: the only PDF in git, so re-run it after every version bump and before a push.
 - Run `backup_all.bat` before editing. Own git repo in this folder; push only after the user approves the file list.

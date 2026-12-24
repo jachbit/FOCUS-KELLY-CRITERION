@@ -114,7 +114,7 @@ t('suggested premium: none without an edge or under one cent', () => {
 })
 t('version matches in every file', () => {
   const read = f => require('fs').readFileSync(__dirname + '/' + f, 'utf8'), h = read('index.html')
-  assert(h.includes(`kelly-math.js?v=${K.VERSION}"`) && h.includes(`app.js?v=${K.VERSION}"`) && h.includes(`<b>v${K.VERSION}</b>`))
+  assert(h.includes(`kelly-math.js?v=${K.VERSION}"`) && h.includes(`app.js?v=${K.VERSION}"`) && h.includes(`<b>v${K.VERSION}</b>`) && h.includes(`User_Guide.pdf?v=${K.VERSION}"`))
   assert(read('README.md').includes(`v${K.VERSION}`))
 })
 console.log(`ALL ${n} PASS`)

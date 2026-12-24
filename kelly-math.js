@@ -2,7 +2,7 @@
    Kelly: f = p - q / b, f = share of the risk capital to LOSE if the trade fails.
    A trade with a stop risks (entry - stop), so the premium paid can be larger than the amount at risk. */
 (function (root) {
-  const VERSION = '1.2.0'
+  const VERSION = '1.2.1'
   const LEVELS = [
     { key: 'full', label: 'Full Kelly', mult: 1 },
     { key: 'half', label: 'Half Kelly', mult: 0.5 },

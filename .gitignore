@@ -3,6 +3,7 @@ backups/
 *_backup_*
 *_20[0-9][0-9][0-9][0-9][0-9][0-9]_*
 *.pdf
+!/FOCUS_Kelly_User_Guide.pdf
 .claude/
 .env
 *.token

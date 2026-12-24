@@ -34,6 +34,8 @@ body { font: 600 14px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, sans-se
 .hdr-clock-label { font-size: 12px; font-weight: 800; color: var(--orange); letter-spacing: 1px; text-transform: uppercase; }
 #hdr-time { font-size: 22px; font-weight: 800; color: #fff; font-family: 'Roboto Mono', Consolas, monospace; }
 #hdr-date { font-size: 12px; color: var(--blue); font-weight: 700; }
+.hdr-btns { display: flex; flex-direction: column; gap: 6px; }
+.btn { text-align: center; text-decoration: none; white-space: nowrap; }
 @media (max-width: 860px) {
   .header { grid-template-columns: 1fr; text-align: center; padding: 12px 16px; }
   .header-left, .header-right { align-items: center; justify-content: center; }
@@ -47,10 +49,10 @@ body { font: 600 14px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, sans-se
 h2 { margin: 18px 0 8px; font-size: 17px; font-weight: 900; color: var(--orange); }
 h3 { margin: 0 0 6px; font-size: 15px; font-weight: 900; color: var(--orange); }
 p { margin: 6px 0; }
-button { background: transparent; color: #fff; border: 1px solid #fff; border-radius: 5px; padding: 6px 12px;
+button, .btn { background: transparent; color: #fff; border: 1px solid #fff; border-radius: 5px; padding: 6px 12px;
   font: 800 13px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
 button.main { background: #1d4ed8; }
-button:focus-visible, input:focus-visible, svg:focus-visible { outline: 3px solid var(--yellow); outline-offset: 1px; }
+button:focus-visible, .btn:focus-visible, input:focus-visible, svg:focus-visible { outline: 3px solid var(--yellow); outline-offset: 1px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border-width: 2px; border-radius: 999px; padding: 3px 12px; }
 .chip.on { background: #b84a00; border-color: #fff; }
@@ -109,7 +111,10 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
       <div id="hdr-time"></div>
       <div id="hdr-date"></div>
     </div>
-    <button type="button" id="pdf">Save PDF</button>
+    <div class="hdr-btns">
+      <a class="btn" href="FOCUS_Kelly_User_Guide.pdf?v=1.2.1" target="_blank" rel="noopener">User Guide</a>
+      <button type="button" id="pdf">Save PDF</button>
+    </div>
   </div>
 </header>
 
@@ -267,6 +272,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
       <div class="card"><h3>Privacy</h3>
         <p>No server and no account. Your numbers are saved only in this browser.</p></div>
       <div class="card"><h3>Version history</h3>
+        <p><b>v1.2.1</b> (2026-12-23): User Guide button.</p>
         <p><b>v1.2.0</b> (2026-12-23): type your capital and get the premium and win chance that fit, with Use this buttons.</p>
         <p><b>v1.1.0</b> (2026-12-23): Capital Needed tab, the calculation in reverse, with its own PDF.</p>
         <p><b>v1.0.0</b> (2026-12-23): first version. Calculator, Exit Plan, growth chart, PDF.</p></div>
@@ -280,7 +286,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
 
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jspdf.plugin.autotable.min.js"></script>
-<script src="kelly-math.js?v=1.2.0"></script>
-<script src="app.js?v=1.2.0"></script>
+<script src="kelly-math.js?v=1.2.1"></script>
+<script src="app.js?v=1.2.1"></script>
 </body>
 </html>
