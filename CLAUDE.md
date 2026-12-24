@@ -13,4 +13,6 @@
 - Use this (Capital Needed): premium = capital x f / share at risk, rounded down; target and stop scale with it so the payoff stays the same.
   Win chance is labelled "needed", never "suggested" (it is a requirement, not a forecast).
 - PDF: jsPDF from `vendor/` (Latin-1 text only, via `L1()`), no solid fills, subtitle line, 3-line footer.
+- User Guide: `python generate_guide.py` -> `FOCUS_Kelly_User_Guide_<date>_<time>.pdf` (older copies go to `superceded PDF`). Version and worked numbers are read
+  from `kelly-math.js`; update its text when a feature changes, then re-run. PDFs are not in git.
 - Run `backup_all.bat` before editing. Own git repo in this folder; push only after the user approves the file list.

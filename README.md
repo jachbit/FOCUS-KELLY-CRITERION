@@ -15,7 +15,7 @@ Static page: no server, no account, no data feed. Inputs stay in your browser.
 
 ## Run it locally
 
-Double-click `start.bat` (http://localhost:8148). Test the math with `node test_math.js`.
+Double-click `start.bat` (http://localhost:8148). Test the math with `node test_math.js`. Make the User Guide PDF with `python generate_guide.py` (needs `pip install reportlab` and Node).
 
 ## Versions
 

@@ -1,0 +1,156 @@
+"""F.O.C.U.S.(c) Kelly Criterion Calculator - User Guide PDF | Jachbit 2026
+Run: python generate_guide.py   (needs reportlab and node)
+Version and every worked number come from kelly-math.js, so the guide always matches the page.
+Layout = jachbit_pdf_base.py (exact copy of _TEMPLATES/jachbit_pdf_base_template.py, do not edit here)."""
+import json
+import os
+import subprocess
+
+import jachbit_pdf_base as T
+from jachbit_pdf_base import (BODY_S, BUL_S, CDATE_S, CONTENT_W, CSUB_S, CTIT_S, DISC_S, LINK_S, TD_B, TD_L, TH_S, WARN_S,
+                              KeepTogether, Paragraph, SimpleDocTemplate, Table, grey_rule, section_bar, sp, std_table_style)
+from pdf_superseded import retire_older
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+JS = """
+const K = require('./kelly-math.js'), D = K.DEFAULTS, {usd, pct, num} = K
+const c = K.calc(D), r = K.reverse(D), h = K.reverse({...D, rHave: 1000, rQty: 1}).have.rows, h2 = K.reverse({...D, rHave: 1000}).have.rows
+console.log(JSON.stringify({
+  v: K.VERSION, b: num(c.b), bM: c.bMath, f: pct(c.f), fM: c.fMath, edge: usd(c.edge, 2), edgeM: c.edgeMath, be: pct(c.breakeven), beM: c.beMath, zero: pct(c.zero), zeroX: num(c.zero / c.f),
+  lv: c.levels.map(l => [l.label, pct(l.f), l.fMath, usd(l.budget), l.budgetMath, l.contracts, l.contractsMath, usd(l.risk)]),
+  oneX: num(c.one.kelly), oneF: pct(c.one.f), half: pct(c.pick.f),
+  wrong: c.wrong.map(w => [num(w.winPct) + '%', pct(w.kelly), usd(w.edge, 2), (w.growth100 > 0 ? '+' : '') + pct(w.growth100, 1)]),
+  streak: c.streak.map(s => [s.n, pct(s.chance, 1), usd(s.left), pct(s.down, 1)]),
+  risk: usd(r.risk), riskM: r.riskMath, rb: num(r.b), rbM: r.bMath, rf: pct(r.f), rfM: r.fMath,
+  rl: r.levels.map(l => [l.label, pct(l.f), usd(l.capital), l.math]),
+  h: h.map(x => [x.label, usd(x.prem.prem, 2), usd(x.prem.total), x.prem.math]),
+  h2: h2.map(x => [x.label, x.useWin == null ? 'Not possible' : num(x.useWin, 1) + '%']) }))
+"""
+
+
+def P(t, s=BODY_S):
+    return Paragraph(t, s)
+
+
+def bullets(*items):
+    return [P(f"•  {i}", BUL_S) for i in items]
+
+
+def table(head, rows, widths):
+    data = [[P(h, TH_S) for h in head]] + [[P(str(c), TD_B if k == 0 else TD_L) for k, c in enumerate(r)] for r in rows]
+    t = Table(data, colWidths=[CONTENT_W * w for w in widths], repeatRows=1)
+    t.setStyle(std_table_style())
+    return t
+
+
+def build():
+    d = json.loads(subprocess.run(["node", "-e", JS], cwd=HERE, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    T.PROJECT_TITLE = "F.O.C.U.S.© — Kelly Criterion Calculator"
+    T.FOOTER_LABEL = f"Kelly Criterion Calculator v{d['v']} User Guide"
+    out = os.path.join(HERE, f"FOCUS_Kelly_User_Guide_{T.datetime.now():%Y%m%d_%H%M%S}.pdf")
+    doc = SimpleDocTemplate(out, pagesize=T.letter, leftMargin=T.MARGIN_L, rightMargin=T.MARGIN_R, topMargin=T.MARGIN_T,
+                            bottomMargin=T.MARGIN_B, title=f"F.O.C.U.S.© Kelly Criterion Calculator v{d['v']} User Guide", author="Jachbit 2026")
+    n = [0]
+    s = [sp(4), P("F.O.C.U.S.©", CSUB_S), sp(4), P("Kelly Criterion Calculator", CTIT_S), sp(4),
+         P(f"User Guide · version {d['v']} · position sizing for option trades, with every number worked out", CDATE_S), sp(3),
+         P(f"Generated: {T.NOW_STR}  ·  Jachbit 2026  ·  Personal research only, not financial advice", DISC_S), sp(8), grey_rule()]
+
+    def sec(title, *flow):
+        n[0] += 1
+        s.append(KeepTogether([section_bar(f"{n[0]}.  {title}"), sp(6), *flow]))   # a section never splits across pages
+        s.append(sp(11))
+
+    sec("WHAT IT DOES",
+        P("Kelly answers one question: how much of your risk capital should go on one trade when you have an edge? "
+          "It sets the size. It does not tell you what to trade or when."), sp(4),
+        *bullets("<b>As a ceiling:</b> Full Kelly is the most to risk, not a target. Half and Quarter Kelly are calmer.",
+                 "<b>As a filter:</b> if Kelly is zero or below, the payoff does not cover the risk, so there is no trade."), sp(4),
+        P('Live page: <link href="https://jachbit.github.io/FOCUS-KELLY-CRITERION/">https://jachbit.github.io/FOCUS-KELLY-CRITERION/</link>', LINK_S),
+        P("On your PC: double-click start.bat (http://localhost:8148)."))
+
+    sec("THE FORMULA",
+        table(["Symbol", "Meaning"], [
+            ["f = p - q / b", "The Kelly formula"],
+            ["f", "Share of your risk capital to lose if the trade fails"],
+            ["p", "Your chance to win"],
+            ["q", "Your chance to lose = 1 - p"],
+            ["b", "Net odds: dollars won for every $1 lost"]], [.25, .75]))
+
+    sec("THE FOUR TABS",
+        table(["Tab", "Use it when", "You get"], [
+            ["Calculator", "You know your capital and want the size", "Contracts and dollars at Full, Half, Quarter or Custom Kelly, a growth chart, a wrong-win-chance table and losing streaks"],
+            ["Capital Needed", "You know the option, or only your capital", "Risk capital the trade calls for, the most premium to pay, and the win chance needed"],
+            ["Exit Plan", "Before you enter", "Six ways to leave a long option, with dollars for the size picked in the Calculator"],
+            ["How It Works", "You want a reminder", "Formula, examples, limits and version history"]], [.18, .32, .50]))
+
+    sec("CALCULATOR: WORKED EXAMPLE",
+        P("$5,000 of risk capital, 30% win chance, a $1.00 option with a $4.00 target and no stop (the page's default)."), sp(5),
+        table(["Value", "Result", "Math"], [
+            ["Net odds (b)", f"{d['b']} to 1", d["bM"]], ["Full Kelly (f)", d["f"], d["fM"]],
+            ["Edge per $1 risked", d["edge"], d["edgeM"]], ["Win chance to break even", d["be"], d["beM"]],
+            ["Size where growth hits zero", d["zero"], f"{d['zeroX']} x Full Kelly. Above it the account shrinks over time even with this edge"]], [.27, .15, .58]), sp(6),
+        table(["Size", "Share", "Risk budget", "Contracts", "Actual risk"],
+              [[l[0], f"{l[1]} = {l[2]}", f"{l[3]} = {l[4]}", f"<b>{l[5]}</b> = {l[6]}", l[7]] for l in d["lv"]], [.15, .20, .22, .31, .12]), sp(5),
+        P(f"Contracts always round down. Quarter Kelly gives 0 because one contract risks $100. Taking 1 anyway risks {d['oneF']} of capital, "
+          f"which is {d['oneX']} x Full Kelly."))
+
+    sec("WHERE THE ODDS COME FROM",
+        table(["Choice", "What you type", "Odds"], [
+            ["Entry / target / stop", "Option prices. Stop 0 = you can lose the whole premium", "(target - entry) / (entry - stop)"],
+            ["Type the odds", "Net odds and the option price", "The number you type"],
+            ["My average win / loss", "Averages for 1 contract from your own trade log", "average win / average loss"]], [.24, .44, .32]), sp(4),
+        P("Your own trade log is the best source for both the win chance and the odds."))
+
+    sec("IF YOUR WIN CHANCE IS WRONG",
+        P(f"Same example at Half Kelly ({d['half']} of capital per trade). You size for 30%; this is the typical account after 100 trades if the truth is different."), sp(5),
+        table(["True win chance", "True Full Kelly", "Edge per $1", "After 100 trades"], d["wrong"], [.25] * 4), sp(4),
+        P("After 100 trades = (1 + b x f)^(100 x p) x (1 - f)^(100 x q) - 1"), sp(6),
+        table(["Losses in a row", "Chance on the next trades", "Account left from $5,000", "Drawdown"], d["streak"], [.25] * 4))
+
+    sec("CAPITAL NEEDED: FROM THE OPTION TO THE CAPITAL",
+        P("You want to buy 2 contracts at $2.50, target $7.50, no stop, 40% win chance. Works the same for calls and puts."), sp(5),
+        table(["Value", "Result", "Math"], [
+            ["Amount at risk", d["risk"], d["riskM"]], ["Net odds (b)", f"{d['rb']} to 1", d["rbM"]], ["Full Kelly (f)", d["rf"], d["rfM"]],
+            *[[f"Capital at {l[0]}", l[2], l[3]] for l in d["rl"]]], [.27, .15, .58]), sp(5),
+        P("With a stop, the capital shown never drops below what the contracts cost to buy."))
+
+    sec("CAPITAL NEEDED: FROM YOUR CAPITAL TO THE PREMIUM",
+        P("Type <b>Capital I have</b> and the page answers both ways. Kelly can solve for the premium or the win chance, but not both at once. "
+          "Example: $1,000, 40% win chance, 2 to 1."), sp(5),
+        table(["Size", "Most premium, 1 contract", "Math", "Win chance needed if you keep 2 x $2.50"],
+              [[a[0], f"<b>{a[1]}</b> ({a[2]} total)", a[3], w[1]] for a, w in zip(d["h"], d["h2"])], [.15, .21, .40, .24]), sp(5),
+        *bullets("<b>Use this</b> puts that number in the boxes. With a premium, the target and stop move too, so the payoff stays the same.",
+                 "You can change any box afterward. Everything recalculates.",
+                 "Premiums round down and win chances round up, so the number you use really fits."), sp(4),
+        P("<b>Win chance needed is a requirement, not a forecast.</b> If it is higher than you honestly believe, the trade is too big for your capital.", WARN_S))
+
+    sec("EXIT PLAN",
+        table(["Exit", "The idea"], [
+            ["Winner", "When the trade has done what you planned, sell some or all of it"],
+            ["Loser", "If the reason for the trade is gone, close it. One common rule is to cut or reduce at a 50% loss"],
+            ["Scratch", "Going nowhere? Ask if the time and premium left are worth holding"],
+            ["Rolling", "Only when the idea is still right but the strike or date is wrong, never to dodge a loss"],
+            ["Expiration", "Close or roll before expiration if you do not want the shares. Do not count on your broker"],
+            ["Spread", "Advanced: sell another option against the long one to cut what is still at risk"]], [.18, .82]))
+
+    sec("WHAT KELLY DOES NOT KNOW",
+        P("•  It assumes each trade hits the target or loses the full risk. Real exits land in between.", BUL_S),
+        *bullets("It sizes one trade at a time. Open trades that move together count as one bigger trade.",
+                 "Commissions, slippage and gaps past the stop are not included.",
+                 "Prop-firm rules still come first. Use the drawdown buffer you can lose as risk capital, not the account size."))
+
+    sec("PDF, SAVED NUMBERS AND HELP",
+        table(["Question", "Answer"], [
+            ["What does Save PDF save?", "On Capital Needed: that tab's sheet (FOCUS_Kelly_Capital_Needed_date_time.pdf). On the other tabs: the Calculator plan with the exit plan (FOCUS_Kelly_Criterion_date_time.pdf)"],
+            ["Where are my numbers kept?", "Only in your browser. Each tab saves and resets its own"],
+            ["The page shows an old version", "Press Ctrl+F5. Browsers can keep an old copy for up to 10 minutes after an update"],
+            ["Save PDF does nothing", "A box has a number that does not work. The page says which one under CHECK YOUR NUMBERS"],
+            ["How do I update this guide?", "Run python generate_guide.py. It reads the version and the numbers from the calculator itself"]], [.30, .70]))
+
+    doc.build(s, onFirstPage=T.on_page, onLaterPages=T.on_page)
+    print(f"PDF generated: {out}")
+    retire_older(out)
+
+
+if __name__ == "__main__":
+    build()
