@@ -2,7 +2,7 @@
    Kelly: f = p - q / b, f = share of the risk capital to LOSE if the trade fails.
    A trade with a stop risks (entry - stop), so the premium paid can be larger than the amount at risk. */
 (function (root) {
-  const VERSION = '1.1.0'
+  const VERSION = '1.2.0'
   const LEVELS = [
     { key: 'full', label: 'Full Kelly', mult: 1 },
     { key: 'half', label: 'Half Kelly', mult: 0.5 },
@@ -111,6 +111,21 @@
       one: { f: lossPer / i.capital, kelly: f > 0 ? lossPer / i.capital / f : null } }
   }
 
+  // Largest premium that keeps the amount at risk inside capital x f, for the typed number of contracts.
+  // The payoff stays the same: target and stop move with the premium. Premium rounds down, target and stop up, so it still fits.
+  function premiumFor(i, f) {
+    const keep = 1 - i.rStop / i.rPrem, budget = i.rHave * f, shares = 100 * i.rQty
+    const byRisk = budget / keep, total = Math.min(byRisk, i.rHave)
+    const prem = Math.floor(total / shares * 100 + 1e-6) / 100
+    if (prem < 0.01) return null
+    const up = v => Math.max(0, Math.ceil(v * 100 - 1e-6) / 100), scale = prem / i.rPrem
+    let stop = up(i.rStop * scale)
+    if (stop >= prem) stop = Math.round(prem * 100 - 1) / 100
+    return { prem, target: up(i.rTarget * scale), stop, total: prem * shares,
+      math: `${usd(i.rHave)} x ${pct(f)} = ${usd(budget)} at risk` + (i.rStop > 0 ? ` / ${pct(keep)} of the premium at risk = ${usd(byRisk)}` : '') +
+        (byRisk > i.rHave ? `, limited to your ${usd(i.rHave)}` : '') + ` / (${i.rQty} x 100) = ${usd(prem, 2)}, rounded down` }
+  }
+
   // Reverse Kelly: the amount at risk is known, find the risk capital that makes it Full / Half / Quarter Kelly.
   // capital = amount at risk / (f x level), and never less than the cash the contracts cost.
   function reverse(i) {
@@ -141,7 +156,9 @@
       have = { capital: i.rHave, used, x: f ? used / f : null, canBuy, usedMath: `${usd(risk)} / ${usd(i.rHave)}`,
         rows: levels.map(l => {
           const need = used / l.mult, w = (need * b + 1) / (b + 1)   // win chance where f x level = share used
-          return { key: l.key, label: l.label, fits: f > 0 && canBuy && used <= l.f + 1e-9, short: l.capital == null ? null : Math.max(0, upCent(l.capital - i.rHave)),
+          const useWin = Math.ceil(w * 1000 - 1e-6) / 10            // rounded up to 0.1% so the trade really fits
+          const pr = f ? premiumFor(i, l.f) : null
+          return { key: l.key, label: l.label, prem: pr, useWin: canBuy && need < 1 && useWin < 100 ? useWin : null, fits: f > 0 && canBuy && used <= l.f + 1e-9, short: l.capital == null ? null : Math.max(0, upCent(l.capital - i.rHave)),
             win: canBuy && need < 1 ? w : null, winMath: `(${pct(need)} x ${num(b, 4)} + 1) / (${num(b, 4)} + 1), where ${pct(need)} = ${pct(used)} / ${num(l.mult, 4)}` }
         }) }
       const fit = have.rows.filter(r => r.fits)

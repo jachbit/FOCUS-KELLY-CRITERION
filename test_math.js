@@ -87,6 +87,31 @@ t('reverse: impossible win chances and bad inputs are refused', () => {
   assert.strictEqual(rev({ rHave: 400 }).have.rows[0].win, null)
   for (const o of [{ rPrem: 0 }, { rTarget: 2.5 }, { rStop: 2.5 }, { rQty: 1.5 }, { rQty: 0 }, { rWin: 100 }, { rWin: NaN }, { rHave: 0 }]) assert(rev(o).errors.length, JSON.stringify(o))
 })
+t('capital first: $1,000 at 40% and 2 to 1 allows $100 / $50 / $25 of premium', () => {
+  const one = rev({ rHave: 1000, rQty: 1 }).have.rows, two = rev({ rHave: 1000 }).have.rows
+  assert.deepStrictEqual(one.map(x => x.prem.prem), [1, 0.5, 0.25]); assert.deepStrictEqual(one.map(x => x.prem.total), [100, 50, 25])
+  assert.deepStrictEqual([one[0].prem.target, one[0].prem.stop], [3, 0])
+  assert.deepStrictEqual(two.map(x => x.prem.prem), [0.5, 0.25, 0.12])
+  assert.deepStrictEqual(two.map(x => x.useWin), [66.7, null, null])
+})
+t('Use this: every suggested premium and win chance really fits its level', () => {
+  let checked = 0
+  for (const rHave of [700, 1000, 5000, 33333]) for (const rPrem of [0.35, 2.5, 7.3]) for (const rWin of [35, 48, 62]) for (const rQty of [1, 3]) for (const s of [0, 0.5, 0.9]) {
+    const base = { rHave, rPrem, rWin, rQty, rTarget: rPrem * 3.2, rStop: rPrem * s }
+    rev(base).have.rows.forEach((x, k) => {
+      if (x.prem) {
+        const a = rev({ ...base, rPrem: x.prem.prem, rTarget: x.prem.target, rStop: x.prem.stop })
+        assert(!a.errors.length && a.have.rows[k].fits, 'premium ' + JSON.stringify([base, x.prem])); checked++
+      }
+      if (x.useWin != null) { const a = rev({ ...base, rWin: x.useWin }); assert(!a.errors.length && a.have.rows[k].fits, 'win ' + JSON.stringify([base, x.useWin])); checked++ }
+    })
+  }
+  assert(checked > 500, 'checked ' + checked)
+})
+t('suggested premium: none without an edge or under one cent', () => {
+  assert(rev({ rWin: 30 }).have.rows.every(x => x.prem === null))
+  assert.strictEqual(rev({ rHave: 20, rQty: 10 }).have.rows[2].prem, null)
+})
 t('version matches in every file', () => {
   const read = f => require('fs').readFileSync(__dirname + '/' + f, 'utf8'), h = read('index.html')
   assert(h.includes(`kelly-math.js?v=${K.VERSION}"`) && h.includes(`app.js?v=${K.VERSION}"`) && h.includes(`<b>v${K.VERSION}</b>`))

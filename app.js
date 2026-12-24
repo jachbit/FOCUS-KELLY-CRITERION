@@ -139,8 +139,11 @@ function revMathRows(r) {
   return rows
 }
 const fitText = x => x.fits ? 'Fits' : x.short == null ? 'No edge' : x.short > 0 ? `Short ${usd(x.short)}` : 'Does not fit'
-const winText = x => x.win == null ? 'not possible' : pct(x.win, 1)
-const winMathText = x => x.win != null ? x.winMath : rres.have.canBuy ? 'the share at risk is too large for any win chance' : 'your capital does not cover the cost to buy'
+const winText = x => x.useWin == null ? 'Not possible' : num(x.useWin, 1) + '%'
+const premText = x => x.prem ? `${usd(x.prem.prem, 2)} each, ${usd(x.prem.total)} total` : 'None'
+const premMathText = x => x.prem ? x.prem.math : rres.f ? `less than $0.01 each for ${plural(inp.rQty, 'contract')}` : 'no edge at this win chance'
+const useBtn = (what, x) => `<button type="button" class="use" data-use="${what}" data-key="${x.key}" aria-label="Use this ${what === 'prem' ? 'premium' : 'win chance'} for ${x.label}">Use this</button>`
+const winMathText = x => x.useWin != null ? x.winMath : rres.have.canBuy ? 'the share at risk is too large for any win chance' : 'your capital does not cover the cost to buy'
 
 function renderRev() {
   const r = reverse(inp)
@@ -161,9 +164,10 @@ function renderRev() {
     : `<td><span class="v">${pct(l.f)}</span><div class="math">= ${l.fMath}</div></td><td><span class="v">${usd(l.capital)}</span><div class="math">= ${l.math}</div></td>`) + '</tr>'))
   $('rhave').hidden = !r.have
   if (r.have) {
-    $('rhave-title').textContent = `Does it fit your ${usd(r.have.capital)}?`
-    $('r-have').innerHTML = table(['Size', 'Fit', 'Win chance needed to fit'], r.have.rows.map(x =>
-      `<tr><td><b>${x.label}</b></td><td class="${x.fits ? 'pos' : 'neg'}">${fitText(x)}</td><td><span class="v">${winText(x)}</span><div class="math">${x.win == null ? '' : '= '}${winMathText(x)}</div></td></tr>`))
+    $('rhave-title').textContent = `What fits your ${usd(r.have.capital)}?`
+    $('r-have').innerHTML = table(['Size', 'Your trade now', `Most premium to pay (at ${num(inp.rWin)}% and ${num(r.b)} to 1)`, `Win chance needed (at ${usd(inp.rPrem, 2)} x ${inp.rQty})`], r.have.rows.map(x =>
+      `<tr><td><b>${x.label}</b></td><td class="${x.fits ? 'pos' : 'neg'}">${fitText(x)}</td><td><span class="v">${premText(x)}</span><div class="math">${premMathText(x)}</div>${x.prem ? useBtn('prem', x) : ''}</td>` +
+      `<td><span class="v">${winText(x)}</span><div class="math">${x.useWin == null ? '' : '= '}${winMathText(x)}</div>${x.useWin == null ? '' : useBtn('win', x)}</td></tr>`))
   }
   $('r-math').innerHTML = table(['Value', 'Result', 'Math'], revMathRows(r).map(([n, v, m]) =>
     `<tr><td><b>${n}</b></td><td><span class="v">${v}</span></td><td class="math">= ${m}</td></tr>`))
@@ -307,8 +311,8 @@ function buildRevPdf() {
     band('Risk capital needed')
     r.levels.forEach(l => row(l.label, l.capital == null ? 'None' : usd(l.capital), l.capital == null ? 'no edge at these odds' : `${l.fMath} = ${pct(l.f)}; ${l.math}`))
     if (h) {
-      band(`Does it fit ${usd(h.capital)}?`)
-      h.rows.forEach(x => row(x.label, fitText(x), `win chance needed to fit: ${winText(x)}${x.win == null ? '; ' : ' = '}${winMathText(x)}`))
+      band(`What fits ${usd(h.capital)}? (win chance needed = what the trade requires, not a forecast)`)
+      h.rows.forEach(x => row(x.label, fitText(x), `Most premium: ${premText(x)} (${premMathText(x)}). Win chance needed at ${usd(inp.rPrem, 2)}: ${winText(x)}${x.useWin == null ? '; ' : ' = '}${winMathText(x)}`))
     }
     band('The numbers behind it')
     revMathRows(r).forEach(([n, v, m]) => row(n, v, '= ' + m))
@@ -336,6 +340,17 @@ for (const id of ['form', 'rform']) $(id).addEventListener('submit', e => e.prev
 function resetTab(rev) { for (const k in DEFAULTS) if (isRev(k) === rev) inp[k] = DEFAULTS[k]; fillForm(); render(); renderRev() }
 $('reset').addEventListener('click', () => resetTab(false))
 $('rreset').addEventListener('click', () => resetTab(true))
+// "Use this" is the only thing besides Reset that writes into the boxes, and only on a click
+$('r-have').addEventListener('click', e => {
+  const btn = e.target.closest('[data-use]')
+  if (!btn || !rres) return
+  const { use, key } = btn.dataset, x = rres.have.rows.find(r => r.key === key)
+  if (use === 'win') inp.rWin = x.useWin
+  else { inp.rPrem = x.prem.prem; inp.rTarget = x.prem.target; inp.rStop = x.prem.stop }
+  fillForm(); renderRev()
+  const again = document.querySelector(`[data-use="${use}"][data-key="${key}"]`)
+  if (again) again.focus({ preventScroll: true })
+})
 $('pdf').addEventListener('click', () => {
   if (tab === 'rev') { if (rres) buildRevPdf().save(`FOCUS_Kelly_Capital_Needed_${stamp()}.pdf`) }
   else if (res) buildPdf().save(`FOCUS_Kelly_Criterion_${stamp()}.pdf`)

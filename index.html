@@ -78,6 +78,7 @@ tr.sel td { background: var(--row-sel); }
 .answer .tag { font-size: 13px; font-weight: 900; }
 .ok .tag { color: var(--green); } .warn .tag { color: var(--yellow); } .bad .tag { color: var(--red); }
 .answer .big { font-size: 28px; line-height: 1.2; font-weight: 900; color: #fff; margin: 2px 0 6px; }
+.use { display: block; margin-top: 6px; background: #1d4ed8; padding: 4px 10px; }
 .note { color: var(--yellow); font-size: 13px; }
 .pos { color: var(--green); font-weight: 900; } .neg { color: var(--red); font-weight: 900; }
 .chart { position: relative; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
@@ -201,7 +202,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
         <label>Stop price ($)<input type="number" step="any" min="0" data-f="rStop">
           <span class="hint">0 = you can lose the whole premium. An option can gap past a stop.</span></label>
         <label>Capital I have ($), optional<input type="number" step="any" min="0" data-f="rHave">
-          <span class="hint">Checks if the trade fits. Leave blank to skip.</span></label>
+          <span class="hint">Shows the premium and win chance that fit. Leave blank to skip.</span></label>
         <button type="button" id="rreset">Reset to the $500 example</button>
       </form>
       <div>
@@ -211,7 +212,9 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
           <div class="tblwrap"><table id="r-levels"></table></div>
           <div id="rhave">
             <h2 id="rhave-title"></h2>
+            <p>Two ways to make it fit. Change the premium and keep your win chance, or keep the premium and see the win chance it needs. You can still edit every box after using a number.</p>
             <div class="tblwrap"><table id="r-have"></table></div>
+            <p class="note">"Win chance needed" is what the trade requires, not a forecast. If it is higher than you honestly believe, the trade is too big for your capital.</p>
           </div>
           <h2>The numbers behind it</h2>
           <div class="tblwrap"><table id="r-math"></table></div>
@@ -249,6 +252,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
         <p>Example: 2 contracts at $2.50 = $500 at risk, target $7.50 (2 to 1), win chance 40%.</p>
         <ul>
           <li>f = 0.40 - 0.60 / 2 = 10%, so Full Kelly needs $500 / 10% = $5,000.</li>
+          <li>With $1,000 instead, Full Kelly allows $1,000 x 10% = $100 of premium. Half allows $50 and Quarter $25.</li>
           <li>Half Kelly needs $500 / 5% = $10,000. Quarter Kelly needs $500 / 2.5% = $20,000.</li>
         </ul></div>
       <div class="card"><h3>Why use less than Full Kelly?</h3>
@@ -263,6 +267,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
       <div class="card"><h3>Privacy</h3>
         <p>No server and no account. Your numbers are saved only in this browser.</p></div>
       <div class="card"><h3>Version history</h3>
+        <p><b>v1.2.0</b> (2026-12-23): type your capital and get the premium and win chance that fit, with Use this buttons.</p>
         <p><b>v1.1.0</b> (2026-12-23): Capital Needed tab, the calculation in reverse, with its own PDF.</p>
         <p><b>v1.0.0</b> (2026-12-23): first version. Calculator, Exit Plan, growth chart, PDF.</p></div>
     </div>
@@ -275,7 +280,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
 
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jspdf.plugin.autotable.min.js"></script>
-<script src="kelly-math.js?v=1.1.0"></script>
-<script src="app.js?v=1.1.0"></script>
+<script src="kelly-math.js?v=1.2.0"></script>
+<script src="app.js?v=1.2.0"></script>
 </body>
 </html>

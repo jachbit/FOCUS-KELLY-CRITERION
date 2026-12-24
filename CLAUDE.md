@@ -9,6 +9,8 @@
   (rPrem, rQty...), are saved and reset separately from the Calculator's, and have their own PDF (`buildRevPdf`).
 - The default example is the user's slide ($5,000, 30%, 3 to 1). The slide rounds 6.67% to 7% and quarter Kelly up to 1 contract;
   the page keeps exact numbers (quarter = 0 contracts) on purpose.
-- Form fields are written only on load / Reset, never while typing.
+- Form fields are written only on load / Reset / a "Use this" click, never while typing.
+- Use this (Capital Needed): premium = capital x f / share at risk, rounded down; target and stop scale with it so the payoff stays the same.
+  Win chance is labelled "needed", never "suggested" (it is a requirement, not a forecast).
 - PDF: jsPDF from `vendor/` (Latin-1 text only, via `L1()`), no solid fills, subtitle line, 3-line footer.
 - Run `backup_all.bat` before editing. Own git repo in this folder; push only after the user approves the file list.
