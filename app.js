@@ -1,13 +1,22 @@
 /* F.O.C.U.S.(c) Kelly Criterion Calculator - page logic, chart and PDF. Math lives in kelly-math.js. */
-const { VERSION, DEFAULTS, calc, growth, usd, num, pct } = Kelly
+const { VERSION, DEFAULTS, calc, reverse, growth, usd, num, pct } = Kelly
 const KEY = 'focus-kelly-v1'
 const $ = id => document.getElementById(id)
 const all = s => [...document.querySelectorAll(s)]
 
 let inp = { ...DEFAULTS }
 try { inp = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { /* unreadable save: start from the example */ }
-for (const k in DEFAULTS) if (typeof DEFAULTS[k] === 'number' && typeof inp[k] !== 'number') inp[k] = DEFAULTS[k]
-let res = null
+for (const k in DEFAULTS) if (k !== 'rHave' && typeof DEFAULTS[k] === 'number' && typeof inp[k] !== 'number') inp[k] = DEFAULTS[k]
+if (typeof inp.rHave !== 'number') inp.rHave = NaN   // left blank on purpose
+let res = null, rres = null, tab = 'calc'
+const isRev = k => /^r[A-Z]/.test(k)
+// each tab saves only its own fields, so a half-typed number on one never blocks or damages the other
+let saved = { ...inp }
+function save(rev) {
+  for (const k in DEFAULTS) if (isRev(k) === rev) saved[k] = inp[k]
+  localStorage.setItem(KEY, JSON.stringify(saved))
+}
+const pdfState = () => { $('pdf').disabled = !(tab === 'rev' ? rres : res) }
 
 const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`
 const signed = x => (x > 0 ? '+' : '') + pct(x, 1)
@@ -15,7 +24,7 @@ const cls = x => (Math.abs(x) < 5e-4 ? '' : x > 0 ? 'pos' : 'neg')
 const table = (head, rows) => `<thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>`
 
 // only called on load and Reset, never while typing, so a field is never overwritten under the cursor
-function fillForm() { all('[data-f]').forEach(e => { e.value = inp[e.dataset.f] }) }
+function fillForm() { all('[data-f]').forEach(e => { const v = inp[e.dataset.f]; e.value = Number.isNaN(v) ? '' : v }) }
 
 function answer(r) {
   const k = r.pick
@@ -72,14 +81,14 @@ function render() {
   const r = calc(inp)
   res = r.errors.length ? null : r
   $('results').hidden = $('exit-cards').hidden = !res
-  $('pdf').disabled = !res
+  pdfState()
   if (!res) {
     $('answer').className = 'answer warn'
     $('answer').innerHTML = `<div class="tag">CHECK YOUR NUMBERS</div>${r.errors.map(e => `<p>${e}</p>`).join('')}`
     $('exit-size').textContent = 'Fix the numbers in the Calculator tab first.'
     return
   }
-  localStorage.setItem(KEY, JSON.stringify(inp))
+  save(false)
   const a = answer(r), k = r.pick
   $('answer').className = `answer ${a.c}`
   $('answer').innerHTML = `<div class="tag">${a.tag}</div><div class="big">${a.big}</div>${a.lines.map(l => `<div class="math">${l}</div>`).join('')}`
@@ -105,6 +114,59 @@ function render() {
 
   $('exit-size').textContent = k.contracts ? `Size: ${plural(k.contracts, 'contract')} (${k.label})` : 'The picked size is 0 contracts, so the figures below are for 1 contract as an example.'
   $('exit-cards').innerHTML = exitCards(r).map(([t, x, m]) => `<div class="card"><h3>${t}</h3><p>${x}</p><div class="math">${m}</div></div>`).join('')
+}
+
+// ---------- Capital Needed tab (reverse Kelly) ----------
+function revAnswer(r) {
+  const h = r.have
+  if (!r.f) return { c: 'bad', tag: 'NO EDGE', big: 'No amount of capital makes this a Kelly bet', lines: [
+    `Kelly = ${r.fMath} = ${pct(r.raw)}. Zero or below means the payoff does not cover the risk.`,
+    `You need to win more than ${pct(r.breakeven)} of the time at ${num(r.b)} to 1 (${r.beMath}).`] }
+  const lines = [`Amount at risk ${usd(r.risk)} = ${r.riskMath}.`, `Full Kelly = ${r.fMath} = ${pct(r.f)} of capital.`]
+  const a = { c: 'ok', tag: 'RISK CAPITAL NEEDED', big: r.levels.map(l => `${usd(l.capital)} at ${l.label.split(' ')[0]}`).join(', ') + ' Kelly', lines }
+  if (!h) return a
+  if (!h.canBuy) lines.push(`Your ${usd(h.capital)} does not cover the ${usd(r.cost)} it costs to buy.`)
+  else lines.push(`With your ${usd(h.capital)} you risk ${h.usedMath} = ${pct(h.used)} = ${num(h.x)} x Full Kelly.`)
+  if (h.best) { a.tag = `FITS ${h.best.label.toUpperCase()}`; if (h.best.key === 'full') a.c = 'warn' }
+  else { a.c = 'bad'; a.tag = h.canBuy ? 'TOO BIG FOR YOUR CAPITAL' : 'NOT ENOUGH TO BUY IT' }
+  return a
+}
+function revMathRows(r) {
+  const rows = [['Amount at risk', usd(r.risk), r.riskMath]]
+  if (r.cost - r.risk > 0.005) rows.push(['Cost to buy', usd(r.cost), `${r.costMath}. If the stop fails you can lose up to this.`])
+  rows.push(['Net odds (b)', `${num(r.b)} to 1`, r.bMath], ['Full Kelly (f)', pct(r.raw), r.fMath], ['Win chance to break even', pct(r.breakeven), r.beMath])
+  if (r.have) rows.push(['Share of your capital at risk', pct(r.have.used), r.have.usedMath])
+  return rows
+}
+const fitText = x => x.fits ? 'Fits' : x.short == null ? 'No edge' : x.short > 0 ? `Short ${usd(x.short)}` : 'Does not fit'
+const winText = x => x.win == null ? 'not possible' : pct(x.win, 1)
+const winMathText = x => x.win != null ? x.winMath : rres.have.canBuy ? 'the share at risk is too large for any win chance' : 'your capital does not cover the cost to buy'
+
+function renderRev() {
+  const r = reverse(inp)
+  rres = r.errors.length ? null : r
+  $('rresults').hidden = !rres
+  pdfState()
+  if (!rres) {
+    $('ranswer').className = 'answer warn'
+    $('ranswer').innerHTML = `<div class="tag">CHECK YOUR NUMBERS</div>${r.errors.map(e => `<p>${e}</p>`).join('')}`
+    return
+  }
+  save(true)
+  const a = revAnswer(r)
+  $('ranswer').className = `answer ${a.c}`
+  $('ranswer').innerHTML = `<div class="tag">${a.tag}</div><div class="big">${a.big}</div>${a.lines.map(l => `<div class="math">${l}</div>`).join('')}`
+  $('r-levels').innerHTML = table(['Size', 'Share of capital', 'Risk capital needed'], r.levels.map(l => `<tr><td><b>${l.label}</b></td>` + (l.capital == null
+    ? '<td><span class="v">0%</span></td><td><span class="v">None</span><div class="math">no edge at these odds</div></td>'
+    : `<td><span class="v">${pct(l.f)}</span><div class="math">= ${l.fMath}</div></td><td><span class="v">${usd(l.capital)}</span><div class="math">= ${l.math}</div></td>`) + '</tr>'))
+  $('rhave').hidden = !r.have
+  if (r.have) {
+    $('rhave-title').textContent = `Does it fit your ${usd(r.have.capital)}?`
+    $('r-have').innerHTML = table(['Size', 'Fit', 'Win chance needed to fit'], r.have.rows.map(x =>
+      `<tr><td><b>${x.label}</b></td><td class="${x.fits ? 'pos' : 'neg'}">${fitText(x)}</td><td><span class="v">${winText(x)}</span><div class="math">${x.win == null ? '' : '= '}${winMathText(x)}</div></td></tr>`))
+  }
+  $('r-math').innerHTML = table(['Value', 'Result', 'Math'], revMathRows(r).map(([n, v, m]) =>
+    `<tr><td><b>${n}</b></td><td><span class="v">${v}</span></td><td class="math">= ${m}</td></tr>`))
 }
 
 // ---------- growth curve: one line, x = share of capital risked, y = typical growth per trade ----------
@@ -172,39 +234,28 @@ function stamp(d = new Date()) {
   const p = n => String(n).padStart(2, '0')
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
 }
-function buildPdf() {
-  const r = res, k = r.pick, a = answer(r)
+// shared page frame: fill(band, row, body) adds the table rows
+function pdfSheet(title, subtitle, headline, fill) {
   const NAVY = [0, 43, 92], GREY = [68, 68, 68], LIGHT = [240, 240, 240], MID = [190, 190, 190], BLACK = [0, 0, 0]
   const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'letter' })
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight()
-  const setup = inp.mode === 'option' ? `entry ${usd(inp.entry, 2)}, target ${usd(inp.target, 2)}, stop ${usd(inp.stop, 2)}`
-    : inp.mode === 'odds' ? `option ${usd(inp.price, 2)}` : `average win ${usd(inp.avgWin)}, average loss ${usd(inp.avgLoss)}`
-  const subtitle = `${usd(inp.capital)} risk capital - ${num(inp.winPct)}% win chance - ${num(r.b)} to 1 - ${setup} - ${k.label}`
   const now = new Date().toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'short', timeStyle: 'short' }) + ' ET'
   doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(...NAVY)
-  doc.text('F.O.C.U.S.© Kelly Criterion - Position Size', 12, 16)
+  doc.text(L1(`F.O.C.U.S.© Kelly Criterion - ${title}`), 12, 16)
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GREY)
   const by = doc.splitTextToSize(L1(`Jachbit 2026 · ${now} · v${VERSION} · ${subtitle}`), W - 24)
   doc.text(by, 12, 22)
   let y = 22 + by.length * 4
   doc.setDrawColor(...MID); doc.setLineWidth(0.4); doc.line(12, y, W - 12, y)
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(...BLACK); doc.text(L1(a.big), 12, y + 8)
-  y += 12
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(...BLACK); 
+  const big = doc.splitTextToSize(L1(headline), W - 24)
+  doc.text(big, 12, y + 8)
+  y += 6 + big.length * 6
 
   const body = [], bands = new Set()
   const band = t => { bands.add(body.length); body.push([{ content: L1(t), colSpan: 3, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold', fontSize: 9.5, cellPadding: { top: 1.1, bottom: 1.1, right: 1.1, left: 3 } } }]) }
   const row = (n, v, m) => body.push([{ content: L1(n), styles: { fontStyle: 'bold' } }, { content: L1(v), styles: { fontStyle: 'bold' } }, L1(m)])
-  band('Position size')
-  r.levels.concat(k.key === 'custom' ? [k] : []).forEach(l => row(l.label + (l.key === k.key ? ' (picked)' : ''), plural(l.contracts, 'contract'),
-    `${l.fMath} = ${pct(l.f)}; ${l.budgetMath} = ${usd(l.budget)}; ${l.contractsMath}. Actual risk ${l.riskMath}`))
-  band('The numbers behind it')
-  mathRows(r).forEach(([n, v, m]) => row(n, v, '= ' + m))
-  band(`If the win chance is wrong (still risking ${pct(k.f)} per trade)`)
-  r.wrong.forEach(w => row(`True chance ${num(w.winPct)}%`, `${signed(w.growth100)} after 100`, `true Full Kelly ${pct(w.kelly)}; edge ${usd(w.edge, 2)} per $1 risked`))
-  band('Losing streaks')
-  r.streak.forEach(s => row(`${s.n} losses in a row`, `${usd(s.left)} left`, `chance ${num(r.q, 4)}^${s.n} = ${pct(s.chance, 1)}; drawdown 1 - (1 - ${pct(k.f)})^${s.n} = ${pct(s.down, 1)}`))
-  band('Exit plan' + (k.contracts ? '' : ' (1 contract as an example)'))
-  exitCards(r).forEach(([t, x, m]) => body.push([{ content: L1(t), styles: { fontStyle: 'bold' } }, { content: L1(`${x} ${m}.`), colSpan: 2 }]))
+  fill(band, row, body)
 
   doc.autoTable({
     startY: y, body, theme: 'grid', margin: { left: 12, right: 12, top: 14, bottom: 24 },
@@ -230,6 +281,40 @@ function buildPdf() {
   return doc
 }
 
+function buildPdf() {
+  const r = res, k = r.pick
+  const setup = inp.mode === 'option' ? `entry ${usd(inp.entry, 2)}, target ${usd(inp.target, 2)}, stop ${usd(inp.stop, 2)}`
+    : inp.mode === 'odds' ? `option ${usd(inp.price, 2)}` : `average win ${usd(inp.avgWin)}, average loss ${usd(inp.avgLoss)}`
+  const subtitle = `${usd(inp.capital)} risk capital - ${num(inp.winPct)}% win chance - ${num(r.b)} to 1 - ${setup} - ${k.label}`
+  return pdfSheet('Position Size', subtitle, answer(r).big, (band, row, body) => {
+    band('Position size')
+    r.levels.concat(k.key === 'custom' ? [k] : []).forEach(l => row(l.label + (l.key === k.key ? ' (picked)' : ''), plural(l.contracts, 'contract'),
+      `${l.fMath} = ${pct(l.f)}; ${l.budgetMath} = ${usd(l.budget)}; ${l.contractsMath}. Actual risk ${l.riskMath}`))
+    band('The numbers behind it')
+    mathRows(r).forEach(([n, v, m]) => row(n, v, '= ' + m))
+    band(`If the win chance is wrong (still risking ${pct(k.f)} per trade)`)
+    r.wrong.forEach(w => row(`True chance ${num(w.winPct)}%`, `${signed(w.growth100)} after 100`, `true Full Kelly ${pct(w.kelly)}; edge ${usd(w.edge, 2)} per $1 risked`))
+    band('Losing streaks')
+    r.streak.forEach(s => row(`${s.n} losses in a row`, `${usd(s.left)} left`, `chance ${num(r.q, 4)}^${s.n} = ${pct(s.chance, 1)}; drawdown 1 - (1 - ${pct(k.f)})^${s.n} = ${pct(s.down, 1)}`))
+    band('Exit plan' + (k.contracts ? '' : ' (1 contract as an example)'))
+    exitCards(r).forEach(([t, x, m]) => body.push([{ content: L1(t), styles: { fontStyle: 'bold' } }, { content: L1(`${x} ${m}.`), colSpan: 2 }]))
+  })
+}
+function buildRevPdf() {
+  const r = rres, h = r.have, a = revAnswer(r)
+  const subtitle = `Buy ${plural(inp.rQty, 'contract')} at ${usd(inp.rPrem, 2)} - target ${usd(inp.rTarget, 2)}, stop ${usd(inp.rStop, 2)} - ${num(inp.rWin)}% win chance - ${num(r.b)} to 1` + (h ? ` - capital ${usd(h.capital)}` : '')
+  return pdfSheet('Capital Needed', subtitle, a.big, (band, row) => {
+    band('Risk capital needed')
+    r.levels.forEach(l => row(l.label, l.capital == null ? 'None' : usd(l.capital), l.capital == null ? 'no edge at these odds' : `${l.fMath} = ${pct(l.f)}; ${l.math}`))
+    if (h) {
+      band(`Does it fit ${usd(h.capital)}?`)
+      h.rows.forEach(x => row(x.label, fitText(x), `win chance needed to fit: ${winText(x)}${x.win == null ? '; ' : ' = '}${winMathText(x)}`))
+    }
+    band('The numbers behind it')
+    revMathRows(r).forEach(([n, v, m]) => row(n, v, '= ' + m))
+  })
+}
+
 function tick() {
   const f = o => new Date().toLocaleString('en-US', { timeZone: 'America/New_York', ...o })
   $('hdr-time').textContent = f({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
@@ -237,17 +322,24 @@ function tick() {
 }
 
 all('.ver').forEach(e => { e.textContent = 'v' + VERSION })
-all('[data-f]').forEach(e => e.addEventListener('input', () => { inp[e.dataset.f] = e.value.trim() === '' ? NaN : +e.value; render() }))
+all('[data-f]').forEach(e => e.addEventListener('input', () => { inp[e.dataset.f] = e.value.trim() === '' ? NaN : +e.value; if (isRev(e.dataset.f)) renderRev(); else render() }))
 all('[data-mode]').forEach(e => e.addEventListener('click', () => { inp.mode = e.dataset.mode; render() }))
 all('[data-level]').forEach(e => e.addEventListener('click', () => { inp.level = e.dataset.level; render() }))
 all('.tab').forEach(e => e.addEventListener('click', () => {
   all('.tab').forEach(t => t.classList.toggle('on', t === e))
   all('.pane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + e.dataset.tab))
+  tab = e.dataset.tab
+  pdfState()
   if (res) drawChart(res)
 }))
-$('form').addEventListener('submit', e => e.preventDefault())
-$('reset').addEventListener('click', () => { inp = { ...DEFAULTS }; fillForm(); render() })
-$('pdf').addEventListener('click', () => { if (res) buildPdf().save(`FOCUS_Kelly_Criterion_${stamp()}.pdf`) })
+for (const id of ['form', 'rform']) $(id).addEventListener('submit', e => e.preventDefault())
+function resetTab(rev) { for (const k in DEFAULTS) if (isRev(k) === rev) inp[k] = DEFAULTS[k]; fillForm(); render(); renderRev() }
+$('reset').addEventListener('click', () => resetTab(false))
+$('rreset').addEventListener('click', () => resetTab(true))
+$('pdf').addEventListener('click', () => {
+  if (tab === 'rev') { if (rres) buildRevPdf().save(`FOCUS_Kelly_Capital_Needed_${stamp()}.pdf`) }
+  else if (res) buildPdf().save(`FOCUS_Kelly_Criterion_${stamp()}.pdf`)
+})
 let rz
 window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (res) drawChart(res) }, 100) })
-fillForm(); render(); tick(); setInterval(tick, 1000)
+fillForm(); render(); renderRev(); tick(); setInterval(tick, 1000)

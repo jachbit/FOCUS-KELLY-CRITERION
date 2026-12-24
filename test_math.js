@@ -52,4 +52,44 @@ t('bad inputs are refused, never sized', () => {
     { mode: 'avg', avgLoss: 0 }, { level: 'custom', customPct: 0 }, { multiplier: 0 }]
   for (const o of bad) assert(run(o).errors.length, JSON.stringify(o))
 })
+const rev = o => K.reverse({ ...K.DEFAULTS, ...o })
+t('reverse: $500 at 40% and 2 to 1 needs $5,000 / $10,000 / $20,000', () => {
+  const r = rev({})
+  near(r.risk, 500); near(r.b, 2); near(r.f, 0.1)
+  assert.deepStrictEqual(r.levels.map(l => l.capital), [5000, 10000, 20000])
+  assert.deepStrictEqual(r.have.rows.map(x => x.fits), [true, false, false])
+  near(r.have.x, 1); near(r.have.rows[1].win, 1.4 / 3); near(r.have.rows[1].short, 5000)
+})
+t('reverse and Calculator agree both ways', () => {
+  for (const rPrem of [0.35, 1.1, 2.5, 7.3]) for (const rWin of [35, 48, 62]) for (const rQty of [1, 3, 7]) for (const s of [0, 0.5]) {
+    const rTarget = rPrem * 3.2, rStop = rPrem * s, r = rev({ rPrem, rWin, rQty, rTarget, rStop })
+    r.levels.forEach((l, k) => {
+      const c = run({ capital: l.capital, winPct: rWin, entry: rPrem, target: rTarget, stop: rStop })
+      assert(c.levels[k].contracts >= rQty, `${rPrem} ${rWin} ${rQty} ${s} ${l.key}`)
+      const less = run({ capital: l.capital - 0.02, winPct: rWin, entry: rPrem, target: rTarget, stop: rStop })
+      assert(less.levels[k].contracts < rQty, 'a smaller account must not fit')
+    })
+  }
+})
+t('reverse: the win chance shown really makes the trade fit that level', () => {
+  const r = rev({ rHave: 5000 })
+  r.have.rows.forEach((x, k) => near(rev({ rWin: x.win * 100 }).levels[k].capital, 5000, 0.011))
+})
+t('reverse: no edge gives no capital figure', () => {
+  for (const rWin of [20, 100 / 3]) { const r = rev({ rWin }); assert(r.levels.every(l => l.capital === null)); assert(r.have.rows.every(x => !x.fits)) }
+})
+t('reverse: capital never below the cost to buy; blank capital is allowed', () => {
+  const r = rev({ rPrem: 5, rStop: 4.5, rTarget: 7, rWin: 60, rQty: 1, rHave: NaN })
+  near(r.risk, 50); near(r.levels[0].capital, 500); assert.strictEqual(r.have, null)
+  assert(!rev({ rPrem: 5, rStop: 4.5, rTarget: 7, rWin: 60, rQty: 1, rHave: 400 }).have.rows.some(x => x.fits || x.win != null))
+})
+t('reverse: impossible win chances and bad inputs are refused', () => {
+  assert.strictEqual(rev({ rHave: 400 }).have.rows[0].win, null)
+  for (const o of [{ rPrem: 0 }, { rTarget: 2.5 }, { rStop: 2.5 }, { rQty: 1.5 }, { rQty: 0 }, { rWin: 100 }, { rWin: NaN }, { rHave: 0 }]) assert(rev(o).errors.length, JSON.stringify(o))
+})
+t('version matches in every file', () => {
+  const read = f => require('fs').readFileSync(__dirname + '/' + f, 'utf8'), h = read('index.html')
+  assert(h.includes(`kelly-math.js?v=${K.VERSION}"`) && h.includes(`app.js?v=${K.VERSION}"`) && h.includes(`<b>v${K.VERSION}</b>`))
+  assert(read('README.md').includes(`v${K.VERSION}`))
+})
 console.log(`ALL ${n} PASS`)

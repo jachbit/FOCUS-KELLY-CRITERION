@@ -115,6 +115,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
 <div class="wrap">
   <nav class="tabs">
     <button class="tab on" type="button" data-tab="calc">Calculator</button>
+    <button class="tab" type="button" data-tab="rev">Capital Needed</button>
     <button class="tab" type="button" data-tab="exit">Exit Plan</button>
     <button class="tab" type="button" data-tab="help">How It Works</button>
   </nav>
@@ -185,6 +186,40 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
     </div>
   </section>
 
+  <section class="pane" id="pane-rev">
+    <p>Works backwards: you know the option you want to buy, this shows how much risk capital it calls for. Same for calls and puts.</p>
+    <div class="calc">
+      <form class="form" id="rform" autocomplete="off">
+        <div class="pair">
+          <label>Premium paid ($)<input type="number" step="any" min="0" data-f="rPrem"></label>
+          <label>Contracts<input type="number" step="1" min="1" data-f="rQty"></label>
+        </div>
+        <label>Your win chance (%)<input type="number" step="any" min="0" max="100" data-f="rWin">
+          <span class="hint">How often you believe this trade reaches the target.</span></label>
+        <label>Target price ($)<input type="number" step="any" min="0" data-f="rTarget">
+          <span class="hint">The option price where you take the win. Kelly needs the payoff.</span></label>
+        <label>Stop price ($)<input type="number" step="any" min="0" data-f="rStop">
+          <span class="hint">0 = you can lose the whole premium. An option can gap past a stop.</span></label>
+        <label>Capital I have ($), optional<input type="number" step="any" min="0" data-f="rHave">
+          <span class="hint">Checks if the trade fits. Leave blank to skip.</span></label>
+        <button type="button" id="rreset">Reset to the $500 example</button>
+      </form>
+      <div>
+        <div class="answer" id="ranswer" aria-live="polite"></div>
+        <div id="rresults">
+          <h2>Risk capital needed</h2>
+          <div class="tblwrap"><table id="r-levels"></table></div>
+          <div id="rhave">
+            <h2 id="rhave-title"></h2>
+            <div class="tblwrap"><table id="r-have"></table></div>
+          </div>
+          <h2>The numbers behind it</h2>
+          <div class="tblwrap"><table id="r-math"></table></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="pane" id="pane-exit">
     <p>Decide these before you enter. The dollar figures use the size picked in the Calculator tab.</p>
     <p class="note" id="exit-size"></p>
@@ -209,6 +244,13 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
           <li>Quarter Kelly = 1.67% = $83.33, less than one $100 contract, so 0. Taking 1 anyway is 2% of capital, or 30% of Kelly.</li>
         </ul>
         <p>Rounding f up to 7% gives $350. This page keeps the exact number and always rounds contracts down.</p></div>
+      <div class="card"><h3>Working backwards: Capital Needed</h3>
+        <p class="math">capital = amount at risk / f</p>
+        <p>Example: 2 contracts at $2.50 = $500 at risk, target $7.50 (2 to 1), win chance 40%.</p>
+        <ul>
+          <li>f = 0.40 - 0.60 / 2 = 10%, so Full Kelly needs $500 / 10% = $5,000.</li>
+          <li>Half Kelly needs $500 / 5% = $10,000. Quarter Kelly needs $500 / 2.5% = $20,000.</li>
+        </ul></div>
       <div class="card"><h3>Why use less than Full Kelly?</h3>
         <p>Full Kelly grows fastest only when p and b are exactly right. They are guesses, and guessing too high makes you bet too much. Half Kelly keeps about three quarters of the growth with about half the swings.</p></div>
       <div class="card"><h3>What Kelly does not know</h3>
@@ -221,6 +263,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
       <div class="card"><h3>Privacy</h3>
         <p>No server and no account. Your numbers are saved only in this browser.</p></div>
       <div class="card"><h3>Version history</h3>
+        <p><b>v1.1.0</b> (2026-12-23): Capital Needed tab, the calculation in reverse, with its own PDF.</p>
         <p><b>v1.0.0</b> (2026-12-23): first version. Calculator, Exit Plan, growth chart, PDF.</p></div>
     </div>
   </section>
@@ -232,7 +275,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
 
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jspdf.plugin.autotable.min.js"></script>
-<script src="kelly-math.js"></script>
-<script src="app.js"></script>
+<script src="kelly-math.js?v=1.1.0"></script>
+<script src="app.js?v=1.1.0"></script>
 </body>
 </html>

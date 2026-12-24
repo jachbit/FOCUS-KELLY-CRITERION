@@ -2,9 +2,11 @@
 
 - Static GitHub Pages page, no build, no server, no credentials. Local preview port 8148 (`start.bat`).
 - `kelly-math.js` = all math + the one `VERSION` constant; `app.js` = page, SVG chart, PDF; `index.html` = markup + CSS.
-- On every change: bump `VERSION`, add a line to Version history (`index.html` How It Works tab) and `README.md`, run `node test_math.js`.
+- On every change: bump `VERSION` and the `?v=` on both script tags in `index.html` (stops a cached old script; the test checks they match), add a line to Version history (`index.html` How It Works tab) and `README.md`, run `node test_math.js`.
 - Kelly's f is the share of capital LOST if the trade fails: risk per contract = (entry - stop) x multiplier, not the premium.
   Contracts always round down and are capped by the cash needed to buy them.
+- Capital Needed tab = `reverse()`: capital = amount at risk / (f x level), rounded up to the cent, never below the cost to buy; its fields start with `r`
+  (rPrem, rQty...), are saved and reset separately from the Calculator's, and have their own PDF (`buildRevPdf`).
 - The default example is the user's slide ($5,000, 30%, 3 to 1). The slide rounds 6.67% to 7% and quarter Kelly up to 1 contract;
   the page keeps exact numbers (quarter = 0 contracts) on purpose.
 - Form fields are written only on load / Reset, never while typing.

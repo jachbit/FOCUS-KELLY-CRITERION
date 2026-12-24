@@ -2,14 +2,16 @@
    Kelly: f = p - q / b, f = share of the risk capital to LOSE if the trade fails.
    A trade with a stop risks (entry - stop), so the premium paid can be larger than the amount at risk. */
 (function (root) {
-  const VERSION = '1.0.0'
+  const VERSION = '1.1.0'
   const LEVELS = [
     { key: 'full', label: 'Full Kelly', mult: 1 },
     { key: 'half', label: 'Half Kelly', mult: 0.5 },
     { key: 'quarter', label: 'Quarter Kelly', mult: 0.25 },
   ]
   const DEFAULTS = { capital: 5000, winPct: 30, mode: 'option', entry: 1, target: 4, stop: 0, odds: 3, price: 1,
-    avgWin: 300, avgLoss: 100, multiplier: 100, level: 'half', customPct: 33 }
+    avgWin: 300, avgLoss: 100, multiplier: 100, level: 'half', customPct: 33,
+    // Capital Needed tab (reverse Kelly); rHave is optional
+    rPrem: 2.5, rQty: 2, rWin: 40, rTarget: 7.5, rStop: 0, rHave: 5000 }
 
   const usd = (n, d) => {
     const dp = d == null ? (Math.abs(n - Math.round(n)) < 0.005 ? 0 : 2) : d
@@ -109,7 +111,51 @@
       one: { f: lossPer / i.capital, kelly: f > 0 ? lossPer / i.capital / f : null } }
   }
 
-  const api = { VERSION, DEFAULTS, LEVELS, calc, kelly, growth, zeroGrowth, usd, num, pct }
+  // Reverse Kelly: the amount at risk is known, find the risk capital that makes it Full / Half / Quarter Kelly.
+  // capital = amount at risk / (f x level), and never less than the cash the contracts cost.
+  function reverse(i) {
+    const e = [], ok = v => Number.isFinite(v)
+    if (!(ok(i.rPrem) && i.rPrem > 0)) e.push('Premium must be more than $0.')
+    else {
+      if (!(ok(i.rTarget) && i.rTarget > i.rPrem)) e.push('Target price must be above the premium you pay.')
+      if (!(ok(i.rStop) && i.rStop >= 0 && i.rStop < i.rPrem)) e.push('Stop price must be $0 or more and below the premium.')
+    }
+    if (!(Number.isInteger(i.rQty) && i.rQty > 0)) e.push('Contracts must be a whole number, 1 or more.')
+    if (!(ok(i.rWin) && i.rWin > 0 && i.rWin < 100)) e.push('Win chance must be between 0% and 100%.')
+    if (ok(i.rHave) && i.rHave <= 0) e.push('Capital I have must be more than $0, or leave it blank.')
+    if (e.length) return { errors: e }
+
+    const p = i.rWin / 100, q = 1 - p, b = (i.rTarget - i.rPrem) / (i.rPrem - i.rStop)
+    const risk = (i.rPrem - i.rStop) * 100 * i.rQty, cost = i.rPrem * 100 * i.rQty
+    const raw = kelly(p, b), f = raw > 1e-12 ? raw : 0, breakeven = 1 / (1 + b)
+    const upCent = v => Math.ceil(v * 100 - 1e-6) / 100
+    const levels = LEVELS.map(l => {
+      if (!f) return { ...l, f: 0, capital: null }
+      const fl = f * l.mult, byRisk = upCent(risk / fl), capital = Math.max(byRisk, cost)
+      return { ...l, f: fl, capital, fMath: `${pct(f)} x ${num(l.mult, 4)}`,
+        math: `${usd(risk)} / ${pct(fl)} = ${usd(byRisk)}` + (cost > byRisk + 0.005 ? `; raised to the ${usd(cost)} it costs to buy` : '') }
+    })
+    let have = null
+    if (ok(i.rHave)) {
+      const used = risk / i.rHave, canBuy = i.rHave >= cost - 1e-9
+      have = { capital: i.rHave, used, x: f ? used / f : null, canBuy, usedMath: `${usd(risk)} / ${usd(i.rHave)}`,
+        rows: levels.map(l => {
+          const need = used / l.mult, w = (need * b + 1) / (b + 1)   // win chance where f x level = share used
+          return { key: l.key, label: l.label, fits: f > 0 && canBuy && used <= l.f + 1e-9, short: l.capital == null ? null : Math.max(0, upCent(l.capital - i.rHave)),
+            win: canBuy && need < 1 ? w : null, winMath: `(${pct(need)} x ${num(b, 4)} + 1) / (${num(b, 4)} + 1), where ${pct(need)} = ${pct(used)} / ${num(l.mult, 4)}` }
+        }) }
+      const fit = have.rows.filter(r => r.fits)
+      have.best = fit.length ? fit[fit.length - 1] : null
+    }
+    return { errors: e, p, q, b, f, raw, breakeven, risk, cost, levels, have,
+      riskMath: `${i.rQty} x (premium ${usd(i.rPrem, 2)} - stop ${usd(i.rStop, 2)}) x 100`,
+      costMath: `${i.rQty} x ${usd(i.rPrem, 2)} x 100`,
+      bMath: `(target ${usd(i.rTarget, 2)} - premium ${usd(i.rPrem, 2)}) / (premium ${usd(i.rPrem, 2)} - stop ${usd(i.rStop, 2)}) = ${num(i.rTarget - i.rPrem, 4)} / ${num(i.rPrem - i.rStop, 4)}`,
+      fMath: `p - q / b = ${num(p, 4)} - ${num(q, 4)} / ${num(b, 4)} = ${num(p, 4)} - ${num(q / b, 4)}`,
+      beMath: `1 / (1 + ${num(b, 4)})` }
+  }
+
+  const api = { VERSION, DEFAULTS, LEVELS, calc, reverse, kelly, growth, zeroGrowth, usd, num, pct }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Kelly = api
 })(typeof window !== 'undefined' ? window : globalThis)
