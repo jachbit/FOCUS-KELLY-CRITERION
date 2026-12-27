@@ -17,6 +17,9 @@ JS = """
 const K = require('./kelly-math.js'), D = K.DEFAULTS, {usd, pct, num} = K
 const st = K.TYPES.map(t => ({ t, s: K.study({...D, sType: t.key, ...t.ex}) })), S = st[0].s, sim = w => K.simulate(S, w, 1), whole = v => usd(Math.round(v))
 const simRow = (a, b) => a.map((x, k) => [x.label, whole(x.median), whole(x.low), whole(x.high), pct(x.below, 1), pct(x.halved, 1), whole(b[k].median)])
+const O = require('./option-math.js'), DAY = '2026-12-27', q = O.setup(D, DAY), q2 = O.setup(O.mirror(D), DAY), V = D.oView   // the page's NVDA example
+const [om, ov, pm, pv] = O.simulate([{ q, view: null }, { q, view: V }, { q: q2, view: null }, { q: q2, view: V }], 1), sg = x => (x > 0 ? '+' : '') + pct(x, 1)
+const half = (x, y) => K.sizeOf(D.oCap, 1, x.unit, y.maxLoss, x.f, K.LEVELS[1]).contracts
 const c = K.calc(D), r = K.reverse(D), h = K.reverse({...D, rHave: 1000, rQty: 1}).have.rows, h2 = K.reverse({...D, rHave: 1000}).have.rows
 console.log(JSON.stringify({
   v: K.VERSION, b: num(c.b), bM: c.bMath, f: pct(c.f), fM: c.fMath, edge: usd(c.edge, 2), edgeM: c.edgeMath, be: pct(c.breakeven), beM: c.beMath, zero: pct(c.zero), zeroX: num(c.zero / c.f),
@@ -28,6 +31,10 @@ console.log(JSON.stringify({
   rl: r.levels.map(l => [l.label, pct(l.f), usd(l.capital), l.math]),
   h: h.map(x => [x.label, usd(x.prem.prem, 2), usd(x.prem.total), x.prem.math]),
   st: st.map(({t, s}) => [t.label, `${usd(s.winPer)} = ${s.winMath}`, `${usd(s.lossPer)} = ${s.lossMath.replace(/ \\(rough.*/, '')}`, pct(s.breakeven), `${num(s.p * 100)}%`, pct(s.f), s.levels.map(l => l.contracts).join(' / ')]),
+  opt: [['You pay, 1 contract', usd(q.entry * 100), usd(q2.entry * 100)], ['Break-even at expiration', `${usd(q.be, 2)} (${sg(q.be / q.S0 - 1)})`, `${usd(q2.be, 2)} (${sg(q2.be / q2.S0 - 1)})`],
+    ["Win chance, market's odds", pct(om.p, 1), pct(pm.p, 1)], ["Average result, market's odds", usd(om.ev, 2), usd(pm.ev, 2)],
+    [`Win chance, view of ${usd(V)}`, pct(ov.p, 1), pct(pv.p, 1)], [`Average result, view of ${usd(V)}`, usd(ov.ev, 2), usd(pv.ev, 2)], ['Full Kelly with that view', pct(ov.f), pct(pv.f)], ['Contracts at Half Kelly, $10,000', half(ov, q), half(pv, q2)]],
+  reach: pct(O.reach(q, V), 1),
   sim: simRow(sim(30), sim(20)),
   h2: h2.map(x => [x.label, x.useWin == null ? 'Not possible' : num(x.useWin, 1) + '%']) }))
 """
@@ -84,7 +91,7 @@ def build():
         table(["Tab", "Use it when", "You get"], [
             ["Calculator", "You know your capital and want the size", "Contracts and dollars at Full, Half, Quarter or Custom Kelly, a growth chart, a wrong-win-chance table and losing streaks"],
             ["Capital Needed", "You know the option, or only your capital", "Risk capital the trade calls for, the most premium to pay, and the win chance needed"],
-            ["Trade Study", "You want to compare position types, or test a size", "Sizes for four kinds of option trade, how a wrong win chance changes them, and a simulation of 1,000 accounts"],
+            ["Trade Study", "You want to compare position types, or test a size", "Type the odds, or load a real option by ticker and days. Sizes, a call and put side by side, and a simulation of 1,000 accounts"],
             ["Exit Plan", "Before you enter", "Six ways to leave a long option, with dollars for the size picked in the Calculator"],
             ["How It Works", "You want a reminder", "Formula, examples, limits and version history"]], [.18, .32, .50]))
 
@@ -146,6 +153,20 @@ def build():
                  "<b>Trades sat out:</b> when 1 contract is too big for a size, the account waits."), sp(4),
         P("<b>This plays out the odds you type.</b> It is not a forecast and not a test on real market prices.", WARN_S))
 
+    sec("TRADE STUDY: USE A REAL OPTION",
+        table(["Step", "What you do"], [
+            ["1. Find the option", "Type a US stock or ETF ticker and the days to expiration, press Load chain, pick Buy Call, Buy Put or a credit spread, then the strike"],
+            ["2. Your plan", "Target, stop and the day you get out. Use option prices or stock prices"],
+            ["3. Your view", "The average stock price you expect by that day. Blank = only the market's odds"],
+            ["4. Your money", "Risk capital and related trades. Commission, IV and an earnings move are under Fine-tuning"]], [.20, .80]), sp(5),
+        P("The page plays out 10,000 stock paths, prices the option along the way, and closes at your target, stop or exit day. Example: NVDA at $141.83 "
+          "(Dec 24, 2026 close), Jan 15 expiration, 150 strike, target +100%, stop -50%, out after 14 days."), sp(5),
+        table(["Result", "Buy Call $150", "Buy Put $150"], d["opt"], [.44, .28, .28]), sp(5),
+        *bullets("<b>Market's odds:</b> the option price already holds them, so with no view both sides lose about what it costs to get in and out.",
+                 f"<b>Your view is the only edge.</b> Here the market gives the stock a {d['reach']} chance of $150 or higher by the exit day. If the view is wrong, so is the size.",
+                 "<b>Check half of your move</b> in the table If the stock does something else before you trust the size."), sp(4),
+        P("<b>Not included:</b> bigger surprise moves than usual, dividends, early exercise. Quotes can be delayed. Index options (SPX, NDX) must be typed in.", WARN_S))
+
     sec("EXIT PLAN",
         table(["Exit", "The idea"], [
             ["Winner", "When the trade has done what you planned, sell some or all of it"],
@@ -163,8 +184,8 @@ def build():
 
     sec("PDF, SAVED NUMBERS AND HELP",
         table(["Question", "Answer"], [
-            ["What does Save PDF save?", "On Capital Needed: that tab's sheet (FOCUS_Kelly_Capital_Needed_date_time.pdf). On Trade Study: the study with its simulation results (FOCUS_Kelly_Trade_Study_date_time.pdf). On the other tabs: the Calculator plan with the exit plan (FOCUS_Kelly_Criterion_date_time.pdf)"],
-            ["Where are my numbers kept?", "Only in your browser. Each tab saves and resets its own"],
+            ["What does Save PDF save?", "On Capital Needed: that tab's sheet (FOCUS_Kelly_Capital_Needed_date_time.pdf). On Trade Study: the study with its simulation results (FOCUS_Kelly_Trade_Study or FOCUS_Kelly_Option_Study_ticker). On the other tabs: the Calculator plan with the exit plan (FOCUS_Kelly_Criterion_date_time.pdf)"],
+            ["Where are my numbers kept?", "Only in your browser. Each tab saves and resets its own. Load chain sends only the ticker and date to our data helper"],
             ["The page shows an old version", "Press Ctrl+F5. Browsers can keep an old copy for up to 10 minutes after an update"],
             ["Save PDF does nothing", "A box has a number that does not work. The page says which one under CHECK YOUR NUMBERS"]], [.30, .70]))
 

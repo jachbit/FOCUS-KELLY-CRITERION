@@ -7,7 +7,7 @@ set TS=%TS: =0%
 set BAK=backups\%TS%
 mkdir "%BAK%"
 
-for %%F in (index.html app.js kelly-math.js test_math.js generate_guide.py jachbit_pdf_base.py pdf_superseded.py README.md CLAUDE.md start.bat backup_all.bat .gitignore .gitattributes) do (
+for %%F in (index.html app.js kelly-math.js option-math.js option-ui.js test_math.js generate_guide.py jachbit_pdf_base.py pdf_superseded.py README.md CLAUDE.md start.bat backup_all.bat .gitignore .gitattributes) do (
     copy /Y "%%F" "%BAK%\" >nul && echo   [OK] %%F
 )
 xcopy "vendor" "%BAK%\vendor\" /E /I /Q /Y >nul && echo   [OK] vendor (folder)

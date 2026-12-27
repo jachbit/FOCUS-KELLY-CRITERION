@@ -148,9 +148,49 @@ t('study: bad inputs are refused, blank true win chance is allowed', () => {
     ['long', { sCap: NaN }], ['long', { sWin: 100 }], ['long', { sTrue: 0 }], ['long', { sOpen: 1.5 }], ['long', { sOpen: 0 }], ['long', { sTrades: 5 }], ['long', { sTrades: 501 }]]) assert(st(k, o).errors.length, k + JSON.stringify(o))
   near(st('long', { sTrue: NaN }).truth, 30); near(st('long', { sTrue: 22 }).truth, 22)
 })
+// ---------- real option study ----------
+const O = require('./option-math.js'), DAY = '2026-12-27'
+const op = o => O.setup({ ...K.DEFAULTS, ...o }, DAY), free = { oBid: 3.35, oAsk: 3.35, oFee: 0, oTgt: 6.7, oStp: 1.675 }
+const SPR = { oSide: 'pspread', oK: 135, oBid: 2.6, oAsk: 2.65, oK2: 130, oBid2: 1.5, oAsk2: 1.55, oTgt: 0.5, oStp: 2.1, oView: 145 }
+t('option price: put-call parity, textbook value, IV round trip', () => {
+  near(O.price(true, 100, 100, 0.04, Math.exp(-0.05)), 10.4506, 1e-3); near(O.price(false, 100, 100, 0.04, Math.exp(-0.05)), 5.5735, 1e-3)
+  near(O.price(true, 90, 100, 0.03, 0.97) - O.price(false, 90, 100, 0.03, 0.97), 90 - 97, 1e-4)
+  for (const iv of [0.12, 0.45, 1.6]) near(O.solveIv(true, [{ K: 105, sign: 1 }], 100, O.price(true, 100, 105, iv * iv * 0.2, 0.99), 0.2, 0.99, 0.4), iv, 1e-4)
+})
+t('option setup: quotes, days, break-even and max loss of the NVDA example', () => {
+  const q = op({}); assert(!q.errors.length); near(q.entry, 3.4); near(q.be, 153.4); near(q.maxLoss, 341.3, 1e-9); near(q.spreadCost, 10, 1e-9)
+  assert.strictEqual(q.N, 15); assert.strictEqual(q.X, 10); assert.strictEqual(q.expDate, '2027-01-15'); assert.strictEqual(q.exitDate, '2027-01-08'); assert.strictEqual(op({ oDte: 5, oDays: 1 }).exitDate, '2026-12-28'); near(q.midAt(141.83, 0), 3.35, 1e-6)
+  const s = op(SPR); near(s.entry, 1.05, 1e-9); near(s.maxLoss, 397.6, 1e-9); near(s.be, 133.95, 1e-9); near(s.midAt(141.83, 0), 1.1, 1e-6)
+})
+t('market odds are fair: no view and no costs gives about zero, for calls, puts, spreads and an earnings jump', () => {
+  const put = { oSide: 'put', oBid: 11.125, oAsk: 11.125, oFee: 0, oTgt: 22, oStp: 5.5 }
+  for (const o of [free, { ...free, oTgt: NaN, oStp: NaN, oDays: NaN }, put, { ...SPR, oAsk: 2.6, oAsk2: 1.5, oFee: 0, oStp: 2.2 }, { ...free, oEarnDate: '2027-01-06', oEarn: 6 }, { ...free, oBy: 'stock', oTgt: 155, oStp: 136 }]) {
+    const q = op(o); assert(!q.errors.length, q.errors.join()); let ev = 0, v = 0; const n = 12
+    for (let s = 1; s <= n; s++) { const r = O.simulate([{ q, view: null }], s * 7919)[0]; ev += r.ev / n; v += r.se * r.se / n / n }
+    assert(Math.abs(ev - q.mid * 100 * 0.001) < 4 * Math.sqrt(v), `ev ${ev} se ${Math.sqrt(v)} ${JSON.stringify(o)}`)
+  }
+})
+t('costs make the market odds a losing bet, so Kelly is zero with no view', () => {
+  for (const o of [{}, SPR]) { const r = O.simulate([{ q: op(o), view: null }], 1)[0]; assert(r.ev < 0); near(r.f, 0) }
+})
+t('a view helps its own side only; same seed repeats; losses stay inside the maximum', () => {
+  const q = op({}), m = op(O.mirror(K.DEFAULTS)); assert(!m.errors.length, m.errors.join())
+  const [a, b, c] = O.simulate([{ q, view: null }, { q, view: 152 }, { q: m, view: 152 }], 5)
+  assert(b.p > a.p && b.f > 0 && c.f === 0 && c.ev < a.ev); near(b.target + b.stop + b.time, 1); assert(b.worst <= q.maxLoss + 1e-9 && c.worst <= m.maxLoss + 1e-9)
+  assert.deepStrictEqual(O.simulate([{ q, view: 152 }], 5)[0].ev, O.simulate([{ q, view: 152 }], 5)[0].ev); near(O.simulate([{ q, view: 152 }], 5)[0].ev, b.ev)
+})
+t('Kelly over all results equals the formula for a plain win / loss, and is the growth peak', () => {
+  near(O.kellyOver(Float64Array.from([300, 300, 300, -100, -100, -100, -100, -100, -100, -100]), 100) * 100, K.kelly(0.3, 3), 1e-6)
+  const q = op({}), r = O.simulate([{ q, view: 152 }], 3)[0], k = r.f / r.avgLoss, g = u => r.x.reduce((s, v) => s + Math.log(1 + u * v), 0)
+  assert(g(k) >= g(k * 1.05) && g(k) >= g(k * 0.95))
+})
+t('option study: zero or missing quotes and bad plans are refused, never replaced by a mid', () => {
+  for (const o of [{ oBid: 0 }, { oAsk: NaN }, { oAsk: 3 }, { oTgt: 3 }, { oStp: 3.3 }, { oDays: 20 }, { oDte: 0 }, { oDte: 1.5 }, { oK: NaN }, { oView: 0 }, { oEarn: 5 }, { oEarnDate: '2027-01-06', oEarn: 30 },
+    { ...SPR, oK2: 140 }, { ...SPR, oBid2: 0 }, { ...SPR, oAsk2: 2.6 }, { ...SPR, oTgt: 1.2 }, { ...SPR, oStp: 1 }, { oBy: 'stock', oTgt: 140, oStp: 130 }, { oBy: 'stock', oTgt: 150, oStp: 145 }]) assert(op(o).errors.length, JSON.stringify(o))
+})
 t('version matches in every file', () => {
   const read = f => require('fs').readFileSync(__dirname + '/' + f, 'utf8'), h = read('index.html')
-  assert(h.includes(`kelly-math.js?v=${K.VERSION}"`) && h.includes(`app.js?v=${K.VERSION}"`) && h.includes(`<b>v${K.VERSION}</b>`) && h.includes(`User_Guide.pdf?v=${K.VERSION}"`))
+  assert(h.includes(`kelly-math.js?v=${K.VERSION}"`) && ['app.js', 'option-math.js', 'option-ui.js'].every(f => h.includes(`${f}?v=${K.VERSION}"`)) && h.includes(`<b>v${K.VERSION}</b>`) && h.includes(`User_Guide.pdf?v=${K.VERSION}"`))
   assert(read('README.md').includes(`v${K.VERSION}`))
 })
 console.log(`ALL ${n} PASS`)

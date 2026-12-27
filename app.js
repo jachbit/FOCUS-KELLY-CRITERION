@@ -1,17 +1,16 @@
 /* F.O.C.U.S.(c) Kelly Criterion Calculator - page logic, chart and PDF. Math lives in kelly-math.js. */
-const { VERSION, DEFAULTS, TYPES, ACCOUNTS, calc, reverse, study, simulate, growth, usd, num, pct } = Kelly
+const { VERSION, DEFAULTS, TYPES, LEVELS, ACCOUNTS, calc, sizeOf, reverse, study, simulate, growth, usd, num, pct } = Kelly
 const KEY = 'focus-kelly-v1'
 const $ = id => document.getElementById(id)
 const all = s => [...document.querySelectorAll(s)]
 
 let inp = { ...DEFAULTS }
 try { inp = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { /* unreadable save: start from the example */ }
-for (const k in DEFAULTS) if (k !== 'rHave' && k !== 'sTrue' && typeof DEFAULTS[k] === 'number' && typeof inp[k] !== 'number') inp[k] = DEFAULTS[k]
-if (typeof inp.rHave !== 'number') inp.rHave = NaN   // left blank on purpose
-if (typeof inp.sTrue !== 'number') inp.sTrue = NaN
+const OPTIONAL = ['rHave', 'sTrue', 'oView', 'oTgt', 'oStp', 'oDays', 'oIv', 'oEarn', 'oK2', 'oBid2', 'oAsk2', 'oKo', 'oBidO', 'oAskO']   // may be left blank on purpose
+for (const k in DEFAULTS) if (typeof DEFAULTS[k] === 'number' && typeof inp[k] !== 'number') inp[k] = OPTIONAL.includes(k) ? NaN : DEFAULTS[k]
 if (!TYPES.some(t => t.key === inp.sType)) inp.sType = DEFAULTS.sType
 let res = null, rres = null, sres = null, tab = 'calc'
-const grp = k => (/^r[A-Z]/.test(k) ? 'rev' : /^s[A-Z]/.test(k) ? 'study' : 'calc')   // which tab a field belongs to
+const grp = k => (/^r[A-Z]/.test(k) ? 'rev' : /^s[A-Z]/.test(k) ? 'study' : /^o[A-Z]/.test(k) ? 'opt' : 'calc')   // which tab a field belongs to
 // each tab saves only its own fields, so a half-typed number on one never blocks or damages the other
 let saved = { ...inp }
 function save(g) {
@@ -26,7 +25,7 @@ const cls = x => (Math.abs(x) < 5e-4 ? '' : x > 0 ? 'pos' : 'neg')
 const table = (head, rows) => `<thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>`
 
 // only called on load and Reset, never while typing, so a field is never overwritten under the cursor
-function fillForm() { all('[data-f]').forEach(e => { const v = inp[e.dataset.f]; e.value = Number.isNaN(v) ? '' : v }) }
+function fillForm() { all('[data-f]').forEach(e => { const v = inp[e.dataset.f]; e.value = Number.isNaN(v) ? '' : v }); $('o-ticker').value = inp.oTicker; $('o-earn').value = inp.oEarnDate }
 
 function answer(r) {
   const k = r.pick
@@ -180,7 +179,7 @@ const SIZE_COLOR = { full: '#d95926', half: '#3987e5', quarter: '#199e70' }   //
 let seed = 1, sim = null, simTimer
 const TOP = 1e9   // nothing is shown above $1 billion: growth like that only means the typed odds are unrealistic
 const whole = v => v >= TOP ? 'over $1 billion' : v >= 1e6 ? `$${num(v / 1e6, 2)} million` : usd(Math.round(v))
-const tooGood = s => sim.rows[0].median > 100 * s.capital ? 'Growth this large means the typed odds are too good to be true. No real trade keeps an edge like this. Lower the win chance or the target.' : ''
+const tooGood = s => sim.rows[0].median > 100 * s.capital ? `Growth this large means the odds are too good to be true. No real trade keeps an edge like this. ${s.real ? 'Move your view closer to the current stock price.' : 'Lower the win chance or the target.'}` : ''
 const each = (s, l) => s.n > 1 ? `${plural(l.contracts, 'contract')} in each of ${s.n} related trades` : plural(l.contracts, 'contract')
 
 function studyAnswer(s) {
@@ -204,6 +203,17 @@ function studyMathRows(s) {
   return rows
 }
 function renderStudy() {
+  const real = inp.sMode === 'real'
+  all('[data-sm]').forEach(e => { const on = e.dataset.sm === inp.sMode; e.classList.toggle('on', on); e.setAttribute('aria-pressed', on) })
+  all('[data-only]').forEach(e => { e.hidden = e.dataset.only !== inp.sMode })
+  $('oform').hidden = !real
+  $('sform').hidden = real
+  $('s-senst').textContent = real ? 'If the stock does something else' : 'If your win chance is a few points off'
+  $('s-intro').textContent = real ? 'Load a real option, type your plan and where you think the stock is headed. The win chance, average win and average loss come out of the simulation.'
+    : 'Pick a position type, then see its Kelly size and how 1,000 pretend accounts would do with it.'
+  clearTimeout(optTimer)
+  if (real) return renderOpt()
+  $('s-sensbox').hidden = false
   all('[data-type]').forEach(e => { const on = e.dataset.type === inp.sType; e.classList.toggle('on', on); e.setAttribute('aria-pressed', on) })
   all('[data-st]').forEach(e => { e.hidden = !e.dataset.st.split(' ').includes(inp.sType) })
   const s = study(inp)
@@ -236,7 +246,8 @@ function runSim() {
   clearTimeout(simTimer)
   if (!sres || !sres.f) { sim = null; return }
   const s = sres, off = s.truth !== inp.sWin
-  sim = { rows: simulate(s, s.truth, seed), right: off ? simulate(s, inp.sWin, seed) : null }
+  sim = s.real ? { rows: simulate(s, 0, seed, s.me.x), right: simulate(s, 0, seed, s.mkt.x) }
+    : { rows: simulate(s, s.truth, seed), right: off ? simulate(s, inp.sWin, seed) : null }
   $('sim-title').textContent = `${ACCOUNTS.toLocaleString('en-US')} pretend accounts, ${s.trades} trades each`
   $('sim-intro').textContent = simIntro(s)
   $('s-simt').innerHTML = table(simHead(s), sim.rows.map((r, k) => `<tr><td><b>${r.label}</b></td>` + simCells(r, k).map((c, i) =>
@@ -244,14 +255,16 @@ function runSim() {
   $('sim-math').textContent = simMath(s)
   drawSim()
 }
-const simIntro = s => `Everyone starts with ${usd(s.capital)} and sizes for a ${num(inp.sWin)}% win chance. The trades really win ${num(s.truth)}% of the time` +
+const simIntro = s => s.real ? `Everyone starts with ${usd(s.capital)} and takes this same trade again and again, with results drawn from the simulation of your view.` +
+    (s.n > 1 ? ` The ${s.n} related trades win or lose together and count as 1 trade here.` : '') : `Everyone starts with ${usd(s.capital)} and sizes for a ${num(inp.sWin)}% win chance. The trades really win ${num(s.truth)}% of the time` +
   (s.truth === inp.sWin ? '.' : s.trueEdge > 1e-9 ? ', so the size is off but there is still an edge.' : ', which is not enough to beat this payoff, so every size should lose over time.') +
   (s.n > 1 ? ` The ${s.n} related trades win or lose together and count as 1 trade here.` : '')
 const simHead = s => ['Size', 'Typical result (middle account)', 'Unlucky (1 in 10 did worse)', 'Lucky (1 in 10 did better)', 'Ended below the start', 'Fell by half from its high', 'Trades sat out (average)']
-  .concat(sim.right ? [`Typical if ${num(inp.sWin)}% were right`] : [])
+  .concat(sim.right ? [s.real ? "Typical if the market's odds are right" : `Typical if ${num(inp.sWin)}% were right`] : [])
 const simCells = (r, k) => [r.median, r.low, r.high].map(v => ({ raw: v, t: whole(v) }))
   .concat([{ t: pct(r.below, 1) }, { t: pct(r.halved, 1) }, { t: num(r.sat, 1) }], sim.right ? [{ t: whole(sim.right[k].median) }] : [])
-const simMath = s => `Before every trade: contracts = account x Kelly share / ${usd(s.lossPer)}, rounded down. A win adds ${usd(s.winPer)} and a loss takes ${usd(s.lossPer)} for each contract. ` +
+const simMath = s => `Before every trade: contracts = account x Kelly share / ${usd(s.lossPer)}, rounded down. ` +
+  (s.real ? 'Each result is one of the simulated trades, picked at random. ' : `A win adds ${usd(s.winPer)} and a loss takes ${usd(s.lossPer)} for each contract. `) +
   `Example: ${pct(sim.rows[1].below, 1)} below the start at Half Kelly = ${Math.round(sim.rows[1].below * ACCOUNTS)} of ${ACCOUNTS.toLocaleString('en-US')} accounts. All sizes get the same luck (set ${seed}).`
 
 // 3 sizes x typical (solid) and unlucky (dashed) account
@@ -488,7 +501,7 @@ function tick() {
   $('hdr-date').textContent = `${f({ weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} | ET`
 }
 
-const RENDER = { calc: render, rev: renderRev, study: renderStudy }
+const RENDER = { calc: render, rev: renderRev, study: renderStudy, opt: renderStudy }
 all('.ver').forEach(e => { e.textContent = 'v' + VERSION })
 all('[data-f]').forEach(e => e.addEventListener('input', () => { inp[e.dataset.f] = e.value.trim() === '' ? NaN : +e.value; RENDER[grp(e.dataset.f)]() }))
 all('[data-mode]').forEach(e => e.addEventListener('click', () => { inp.mode = e.dataset.mode; render() }))
@@ -499,14 +512,15 @@ all('.tab').forEach(e => e.addEventListener('click', () => {
   tab = e.dataset.tab
   pdfState()
   if (res) drawChart(res)
-  if (tab === 'study') runSim()
+  if (tab === 'study') { if (inp.sMode === 'real') { if (!sres) renderStudy() } else runSim() }
 }))
 for (const id of ['form', 'rform', 'sform']) $(id).addEventListener('submit', e => e.preventDefault())
-function resetTab(g) { for (const k in DEFAULTS) if (grp(k) === g) inp[k] = DEFAULTS[k]; fillForm(); render(); renderRev(); renderStudy() }
+function resetTab(g) { for (const k in DEFAULTS) if (grp(k) === g && k !== 'sMode') inp[k] = DEFAULTS[k]; fillForm(); render(); renderRev(); renderStudy() }
 $('reset').addEventListener('click', () => resetTab('calc'))
 $('rreset').addEventListener('click', () => resetTab('rev'))
 $('sreset').addEventListener('click', () => resetTab('study'))
-$('sluck').addEventListener('click', () => { seed++; runSim() })
+$('sluck').addEventListener('click', () => { seed++; if (sres && sres.real) computeOpt(); else runSim() })
+all('[data-sm]').forEach(e => e.addEventListener('click', () => { if (inp.sMode === e.dataset.sm) return; inp.sMode = e.dataset.sm; save('study'); renderStudy() }))
 $('s-types').innerHTML = TYPES.map(t => `<button type="button" class="chip" data-type="${t.key}">${t.label}</button>`).join('')
 all('[data-type]').forEach(e => e.addEventListener('click', () => {
   if (e.dataset.type === inp.sType) return
@@ -527,9 +541,9 @@ $('r-have').addEventListener('click', e => {
 })
 $('pdf').addEventListener('click', () => {
   if (tab === 'rev') { if (rres) buildRevPdf().save(`FOCUS_Kelly_Capital_Needed_${stamp()}.pdf`) }
-  else if (tab === 'study') { if (sres) buildStudyPdf().save(`FOCUS_Kelly_Trade_Study_${stamp()}.pdf`) }
+  else if (tab === 'study') { if (sres) (sres.real ? buildOptPdf().save(`FOCUS_Kelly_Option_Study_${inp.oTicker}_${stamp()}.pdf`) : buildStudyPdf().save(`FOCUS_Kelly_Trade_Study_${stamp()}.pdf`)) }
   else if (res) buildPdf().save(`FOCUS_Kelly_Criterion_${stamp()}.pdf`)
 })
 let rz
 window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (res) drawChart(res); if (tab === 'study' && sim) drawSim() }, 100) })
-fillForm(); render(); renderRev(); renderStudy(); tick(); setInterval(tick, 1000)
+initOpt(); fillForm(); render(); renderRev(); renderStudy(); tick(); setInterval(tick, 1000)
