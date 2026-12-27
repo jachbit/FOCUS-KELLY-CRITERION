@@ -15,6 +15,8 @@ from pdf_superseded import retire_older
 HERE = os.path.dirname(os.path.abspath(__file__))
 JS = """
 const K = require('./kelly-math.js'), D = K.DEFAULTS, {usd, pct, num} = K
+const st = K.TYPES.map(t => ({ t, s: K.study({...D, sType: t.key, ...t.ex}) })), S = st[0].s, sim = w => K.simulate(S, w, 1), whole = v => usd(Math.round(v))
+const simRow = (a, b) => a.map((x, k) => [x.label, whole(x.median), whole(x.low), whole(x.high), pct(x.below, 1), pct(x.halved, 1), whole(b[k].median)])
 const c = K.calc(D), r = K.reverse(D), h = K.reverse({...D, rHave: 1000, rQty: 1}).have.rows, h2 = K.reverse({...D, rHave: 1000}).have.rows
 console.log(JSON.stringify({
   v: K.VERSION, b: num(c.b), bM: c.bMath, f: pct(c.f), fM: c.fMath, edge: usd(c.edge, 2), edgeM: c.edgeMath, be: pct(c.breakeven), beM: c.beMath, zero: pct(c.zero), zeroX: num(c.zero / c.f),
@@ -25,6 +27,8 @@ console.log(JSON.stringify({
   risk: usd(r.risk), riskM: r.riskMath, rb: num(r.b), rbM: r.bMath, rf: pct(r.f), rfM: r.fMath,
   rl: r.levels.map(l => [l.label, pct(l.f), usd(l.capital), l.math]),
   h: h.map(x => [x.label, usd(x.prem.prem, 2), usd(x.prem.total), x.prem.math]),
+  st: st.map(({t, s}) => [t.label, `${usd(s.winPer)} = ${s.winMath}`, `${usd(s.lossPer)} = ${s.lossMath.replace(/ \\(rough.*/, '')}`, pct(s.breakeven), `${num(s.p * 100)}%`, pct(s.f), s.levels.map(l => l.contracts).join(' / ')]),
+  sim: simRow(sim(30), sim(20)),
   h2: h2.map(x => [x.label, x.useWin == null ? 'Not possible' : num(x.useWin, 1) + '%']) }))
 """
 
@@ -76,10 +80,11 @@ def build():
             ["q", "Your chance to lose = 1 - p"],
             ["b", "Net odds: dollars won for every $1 lost"]], [.25, .75]))
 
-    sec("THE FOUR TABS",
+    sec("THE FIVE TABS",
         table(["Tab", "Use it when", "You get"], [
             ["Calculator", "You know your capital and want the size", "Contracts and dollars at Full, Half, Quarter or Custom Kelly, a growth chart, a wrong-win-chance table and losing streaks"],
             ["Capital Needed", "You know the option, or only your capital", "Risk capital the trade calls for, the most premium to pay, and the win chance needed"],
+            ["Trade Study", "You want to compare position types, or test a size", "Sizes for four kinds of option trade, how a wrong win chance changes them, and a simulation of 1,000 accounts"],
             ["Exit Plan", "Before you enter", "Six ways to leave a long option, with dollars for the size picked in the Calculator"],
             ["How It Works", "You want a reminder", "Formula, examples, limits and version history"]], [.18, .32, .50]))
 
@@ -124,6 +129,23 @@ def build():
                  "Premiums round down and win chances round up, so the number you use really fits."), sp(4),
         P("<b>Win chance needed is a requirement, not a forecast.</b> If it is higher than you honestly believe, the trade is too big for your capital.", WARN_S))
 
+    sec("TRADE STUDY: FOUR POSITION TYPES",
+        P("Each type uses a different loss. These are the examples the page loads, with $10,000 of risk capital."), sp(5),
+        table(["Position", "Win for 1 contract", "Loss for 1 contract", "Break even", "Win chance", "Full Kelly", "Contracts: Full / Half / Quarter"], d["st"], [.15, .20, .22, .09, .09, .10, .15]), sp(5),
+        *bullets("<b>Deep ITM:</b> you risk less than you pay, but the full premium is still exposed if the stop fails.",
+                 "<b>Credit spread:</b> 3 points matter. At 72% instead of 75%, Full Kelly drops from 16.67% to 6.67%. At 70% it is zero.",
+                 "<b>Cash-secured put / covered call:</b> a rough guide only, because the real loss is not fixed.",
+                 "<b>Related trades:</b> type how many are open. They share one Kelly size, so 3 related trades each get a third."))
+
+    sec("TRADE STUDY: THE SIMULATION",
+        P("1,000 pretend accounts take 100 trades each, sized again from the account before every trade, in whole contracts. "
+          "This is the long call example: $10,000, 30% win chance, 3 to 1."), sp(5),
+        table(["Size", "Typical account", "Unlucky (1 in 10 did worse)", "Lucky (1 in 10 did better)", "Ended below the start", "Fell by half from its high", "Typical if the truth is 20%"], d["sim"], [.14, .13, .15, .15, .14, .14, .15]), sp(5),
+        *bullets("<b>True win chance:</b> type a different number to see what being wrong costs. The last column does that.",
+                 "<b>Run again with new luck</b> replays the study, so you can see how much is chance.",
+                 "<b>Trades sat out:</b> when 1 contract is too big for a size, the account waits."), sp(4),
+        P("<b>This plays out the odds you type.</b> It is not a forecast and not a test on real market prices.", WARN_S))
+
     sec("EXIT PLAN",
         table(["Exit", "The idea"], [
             ["Winner", "When the trade has done what you planned, sell some or all of it"],
@@ -141,7 +163,7 @@ def build():
 
     sec("PDF, SAVED NUMBERS AND HELP",
         table(["Question", "Answer"], [
-            ["What does Save PDF save?", "On Capital Needed: that tab's sheet (FOCUS_Kelly_Capital_Needed_date_time.pdf). On the other tabs: the Calculator plan with the exit plan (FOCUS_Kelly_Criterion_date_time.pdf)"],
+            ["What does Save PDF save?", "On Capital Needed: that tab's sheet (FOCUS_Kelly_Capital_Needed_date_time.pdf). On Trade Study: the study with its simulation results (FOCUS_Kelly_Trade_Study_date_time.pdf). On the other tabs: the Calculator plan with the exit plan (FOCUS_Kelly_Criterion_date_time.pdf)"],
             ["Where are my numbers kept?", "Only in your browser. Each tab saves and resets its own"],
             ["The page shows an old version", "Press Ctrl+F5. Browsers can keep an old copy for up to 10 minutes after an update"],
             ["Save PDF does nothing", "A box has a number that does not work. The page says which one under CHECK YOUR NUMBERS"]], [.30, .70]))

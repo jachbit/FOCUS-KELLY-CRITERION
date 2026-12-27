@@ -112,6 +112,42 @@ t('suggested premium: none without an edge or under one cent', () => {
   assert(rev({ rWin: 30 }).have.rows.every(x => x.prem === null))
   assert.strictEqual(rev({ rHave: 20, rQty: 10 }).have.rows[2].prem, null)
 })
+const st = (k, o) => K.study({ ...K.DEFAULTS, sType: k, ...K.TYPES.find(x => x.key === k).ex, ...o })
+t('study: the four worked examples', () => {
+  const l = st('long'), d = st('itm'), c = st('spread'), s = st('short')
+  near(l.f, 0.2 / 3); near(l.b, 3)
+  near(d.lossPer, 600); near(d.winPer, 900); near(d.b, 1.5); near(d.f, 1 / 6); near(d.costPer, 2000)
+  assert.deepStrictEqual(d.levels.map(x => x.contracts), [2, 1, 0])
+  near(c.lossPer, 350); near(c.breakeven, 0.7); near(c.f, 1 / 6); near(st('spread', { sWin: 72 }).f, 0.2 / 3); near(st('spread', { sWin: 70 }).f, 0)
+  near(s.b, 0.5); near(s.f, 0.1)
+  assert.strictEqual(st('itm', { sCap: 7200 }).levels[1].contracts, 1); assert.strictEqual(st('itm', { sCap: 7199 }).levels[1].contracts, 0)
+})
+t('study agrees with the Calculator for long options', () => {
+  for (const sPrem of [0.4, 2.5, 20]) for (const sWin of [35, 50, 62]) for (const m of [0, 0.7]) {
+    const a = st('itm', { sPrem, sTarget: sPrem * 2.4, sStop: sPrem * m, sWin }), b = run({ capital: 10000, winPct: sWin, entry: sPrem, target: sPrem * 2.4, stop: sPrem * m })
+    near(a.f, b.f); assert.deepStrictEqual(a.levels.map(x => x.contracts), b.levels.map(x => x.contracts))
+  }
+})
+t('study: related trades share one Kelly size', () => {
+  const one = st('long'), three = st('long', { sOpen: 3 })
+  three.levels.forEach((x, k) => { near(x.f * 3, one.levels[k].f); assert(x.risk <= one.levels[k].budget + 1e-6) })
+})
+t('simulation: same seed repeats, sizes never go negative, no edge or no size stays flat', () => {
+  const s = st('long'), a = K.simulate(s, 30, 7)
+  assert.deepStrictEqual(a, K.simulate(s, 30, 7)); assert(a[0].median !== K.simulate(s, 30, 8)[0].median)
+  a.forEach(x => { assert(x.low > 0 && x.low <= x.median && x.median <= x.high); near(x.at[x.at.length - 1], 100); near(x.typical[x.at.length - 1], x.median) })
+  K.simulate(st('long', { sWin: 25 }), 25, 7).forEach(x => { near(x.median, 10000); near(x.below, 0); near(x.sat, 100) })
+})
+t('simulation: typical account matches the growth formula when contracts are tiny', () => {
+  const s = st('long', { sPrem: 0.01, sTarget: 0.04, sCap: 1e6 })
+  K.simulate(s, 30, 7).forEach((x, k) => near(Math.log(x.median / 1e6), 100 * K.growth(0.3, 3, s.levels[k].f), 0.12))
+  const w = K.simulate(s, 20, 7); assert(w[0].median < w[1].median && w[1].median < w[2].median && w[2].median < 1e6)
+})
+t('study: bad inputs are refused, blank true win chance is allowed', () => {
+  for (const [k, o] of [['long', { sPrem: 0 }], ['long', { sTarget: 1 }], ['itm', { sStop: 20 }], ['spread', { sCredit: 5 }], ['spread', { sCredit: 0 }], ['short', { sLoss: 0 }],
+    ['long', { sCap: NaN }], ['long', { sWin: 100 }], ['long', { sTrue: 0 }], ['long', { sOpen: 1.5 }], ['long', { sOpen: 0 }], ['long', { sTrades: 5 }], ['long', { sTrades: 501 }]]) assert(st(k, o).errors.length, k + JSON.stringify(o))
+  near(st('long', { sTrue: NaN }).truth, 30); near(st('long', { sTrue: 22 }).truth, 22)
+})
 t('version matches in every file', () => {
   const read = f => require('fs').readFileSync(__dirname + '/' + f, 'utf8'), h = read('index.html')
   assert(h.includes(`kelly-math.js?v=${K.VERSION}"`) && h.includes(`app.js?v=${K.VERSION}"`) && h.includes(`<b>v${K.VERSION}</b>`) && h.includes(`User_Guide.pdf?v=${K.VERSION}"`))

@@ -88,6 +88,8 @@ tr.sel td { background: var(--row-sel); }
 .chart text { fill: #fff; font: 700 13px "Segoe UI", system-ui, sans-serif; }
 .tip { position: absolute; pointer-events: none; background: #0d131c; border: 1px solid #fff; border-radius: 6px; padding: 6px 9px;
   font-size: 13px; color: #fff; white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0; font-size: 13px; color: #fff; font-weight: 700; }
+.legend svg { width: 30px; height: 10px; margin-right: 6px; vertical-align: middle; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; }
 .card p { font-size: 14px; }
 li { margin: 5px 0; }
@@ -112,7 +114,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
       <div id="hdr-date"></div>
     </div>
     <div class="hdr-btns">
-      <a class="btn" href="FOCUS_Kelly_User_Guide.pdf?v=1.2.1" target="_blank" rel="noopener">User Guide</a>
+      <a class="btn" href="FOCUS_Kelly_User_Guide.pdf?v=1.3.0" target="_blank" rel="noopener">User Guide</a>
       <button type="button" id="pdf">Save PDF</button>
     </div>
   </div>
@@ -122,6 +124,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
   <nav class="tabs">
     <button class="tab on" type="button" data-tab="calc">Calculator</button>
     <button class="tab" type="button" data-tab="rev">Capital Needed</button>
+    <button class="tab" type="button" data-tab="study">Trade Study</button>
     <button class="tab" type="button" data-tab="exit">Exit Plan</button>
     <button class="tab" type="button" data-tab="help">How It Works</button>
   </nav>
@@ -228,6 +231,62 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
     </div>
   </section>
 
+  <section class="pane" id="pane-study">
+    <p>Pick a position type, then see its Kelly size and how 1,000 pretend accounts would do with it.</p>
+    <div class="calc">
+      <form class="form" id="sform" autocomplete="off">
+        <h3>Position type</h3>
+        <div class="chips" id="s-types"></div>
+        <span class="hint">Picking a type loads its example. Then edit any box.</span>
+        <div class="pair" data-st="long itm">
+          <label>Premium paid ($)<input type="number" step="any" min="0" data-f="sPrem"></label>
+          <label>Target price ($)<input type="number" step="any" min="0" data-f="sTarget"></label>
+        </div>
+        <label data-st="long itm">Stop price ($)<input type="number" step="any" min="0" data-f="sStop">
+          <span class="hint">0 = you can lose the whole premium. An option can gap past a stop.</span></label>
+        <label data-st="spread">Spread width ($)<input type="number" step="any" min="0" data-f="sWidth">
+          <span class="hint">The distance between the two strikes.</span></label>
+        <label data-st="spread short">Credit received ($)<input type="number" step="any" min="0" data-f="sCredit">
+          <span class="hint">The option price, so 1.50 = $150 for 1 contract.</span></label>
+        <label data-st="short">Planned exit loss for 1 contract ($)<input type="number" step="any" min="0" data-f="sLoss">
+          <span class="hint">Where you would get out. The real loss is not fixed.</span></label>
+        <label>Risk capital ($)<input type="number" step="any" min="0" data-f="sCap"></label>
+        <label>Your win chance (%)<input type="number" step="any" min="0" max="100" data-f="sWin">
+          <span class="hint">This sets the size. Do not use delta: it is not the chance of reaching your target.</span></label>
+        <label>Related trades open at once<input type="number" step="1" min="1" max="20" data-f="sOpen">
+          <span class="hint">NVDA, AMD and SMH calls are mostly one bet, so they share one Kelly size.</span></label>
+        <h3>Simulation</h3>
+        <label>True win chance (%), optional<input type="number" step="any" min="0" max="100" data-f="sTrue">
+          <span class="hint">What if your number is wrong? Blank = your number is right.</span></label>
+        <label>Trades to simulate<input type="number" step="1" min="10" max="500" data-f="sTrades">
+          <span class="hint">10 to 500, one after another.</span></label>
+        <button type="button" id="sreset">Reset to the long call example</button>
+      </form>
+      <div>
+        <div class="answer" id="sanswer" aria-live="polite"></div>
+        <div id="sresults">
+          <h2>Full, Half and Quarter side by side</h2>
+          <div class="tblwrap"><table id="s-levels"></table></div>
+          <h2>The numbers behind it</h2>
+          <div class="tblwrap"><table id="s-math"></table></div>
+          <h2>If your win chance is a few points off</h2>
+          <div class="tblwrap"><table id="s-sens"></table></div>
+          <div id="s-sim">
+            <h2 id="sim-title"></h2>
+            <p id="sim-intro"></p>
+            <div class="legend" id="sim-legend"></div>
+            <div class="chart" id="sim-chart"></div>
+            <p class="note" id="sim-note"></p>
+            <div class="tblwrap"><table id="s-simt"></table></div>
+            <p class="math" id="sim-math"></p>
+            <button type="button" id="sluck">Run again with new luck</button>
+            <p class="note">This plays out the odds you typed. It is not a forecast and not a test on real market prices. Commissions, slippage and gaps are not included.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="pane" id="pane-exit">
     <p>Decide these before you enter. The dollar figures use the size picked in the Calculator tab.</p>
     <p class="note" id="exit-size"></p>
@@ -260,6 +319,13 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
           <li>With $1,000 instead, Full Kelly allows $1,000 x 10% = $100 of premium. Half allows $50 and Quarter $25.</li>
           <li>Half Kelly needs $500 / 5% = $10,000. Quarter Kelly needs $500 / 2.5% = $20,000.</li>
         </ul></div>
+      <div class="card"><h3>Trade Study: which loss to use</h3>
+        <ul>
+          <li><b>Long or deep ITM option</b>: premium minus stop. The full premium is still exposed if the stop fails.</li>
+          <li><b>Credit spread</b>: width minus credit. A $5 spread for $1.50 risks $350 to make $150, so it must win more than 70% of the time.</li>
+          <li><b>Cash-secured put or covered call</b>: your planned exit loss. The real loss is not fixed, so Kelly is only a rough guide.</li>
+        </ul>
+        <p>The simulation re-sizes from the account before every trade, in whole contracts. When 1 contract is too big, that account sits out.</p></div>
       <div class="card"><h3>Why use less than Full Kelly?</h3>
         <p>Full Kelly grows fastest only when p and b are exactly right. They are guesses, and guessing too high makes you bet too much. Half Kelly keeps about three quarters of the growth with about half the swings.</p></div>
       <div class="card"><h3>What Kelly does not know</h3>
@@ -272,6 +338,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
       <div class="card"><h3>Privacy</h3>
         <p>No server and no account. Your numbers are saved only in this browser.</p></div>
       <div class="card"><h3>Version history</h3>
+        <p><b>v1.3.0</b> (2026-12-27): Trade Study tab. Four position types, related trades, and a simulation of 1,000 accounts.</p>
         <p><b>v1.2.1</b> (2026-12-23): User Guide button.</p>
         <p><b>v1.2.0</b> (2026-12-23): type your capital and get the premium and win chance that fit, with Use this buttons.</p>
         <p><b>v1.1.0</b> (2026-12-23): Capital Needed tab, the calculation in reverse, with its own PDF.</p>
@@ -286,7 +353,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
 
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jspdf.plugin.autotable.min.js"></script>
-<script src="kelly-math.js?v=1.2.1"></script>
-<script src="app.js?v=1.2.1"></script>
+<script src="kelly-math.js?v=1.3.0"></script>
+<script src="app.js?v=1.3.0"></script>
 </body>
 </html>

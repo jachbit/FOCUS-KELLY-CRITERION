@@ -1,22 +1,24 @@
 /* F.O.C.U.S.(c) Kelly Criterion Calculator - page logic, chart and PDF. Math lives in kelly-math.js. */
-const { VERSION, DEFAULTS, calc, reverse, growth, usd, num, pct } = Kelly
+const { VERSION, DEFAULTS, TYPES, ACCOUNTS, calc, reverse, study, simulate, growth, usd, num, pct } = Kelly
 const KEY = 'focus-kelly-v1'
 const $ = id => document.getElementById(id)
 const all = s => [...document.querySelectorAll(s)]
 
 let inp = { ...DEFAULTS }
 try { inp = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { /* unreadable save: start from the example */ }
-for (const k in DEFAULTS) if (k !== 'rHave' && typeof DEFAULTS[k] === 'number' && typeof inp[k] !== 'number') inp[k] = DEFAULTS[k]
+for (const k in DEFAULTS) if (k !== 'rHave' && k !== 'sTrue' && typeof DEFAULTS[k] === 'number' && typeof inp[k] !== 'number') inp[k] = DEFAULTS[k]
 if (typeof inp.rHave !== 'number') inp.rHave = NaN   // left blank on purpose
-let res = null, rres = null, tab = 'calc'
-const isRev = k => /^r[A-Z]/.test(k)
+if (typeof inp.sTrue !== 'number') inp.sTrue = NaN
+if (!TYPES.some(t => t.key === inp.sType)) inp.sType = DEFAULTS.sType
+let res = null, rres = null, sres = null, tab = 'calc'
+const grp = k => (/^r[A-Z]/.test(k) ? 'rev' : /^s[A-Z]/.test(k) ? 'study' : 'calc')   // which tab a field belongs to
 // each tab saves only its own fields, so a half-typed number on one never blocks or damages the other
 let saved = { ...inp }
-function save(rev) {
-  for (const k in DEFAULTS) if (isRev(k) === rev) saved[k] = inp[k]
+function save(g) {
+  for (const k in DEFAULTS) if (grp(k) === g) saved[k] = inp[k]
   localStorage.setItem(KEY, JSON.stringify(saved))
 }
-const pdfState = () => { $('pdf').disabled = !(tab === 'rev' ? rres : res) }
+const pdfState = () => { $('pdf').disabled = !(tab === 'rev' ? rres : tab === 'study' ? sres : res) }
 
 const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`
 const signed = x => (x > 0 ? '+' : '') + pct(x, 1)
@@ -88,7 +90,7 @@ function render() {
     $('exit-size').textContent = 'Fix the numbers in the Calculator tab first.'
     return
   }
-  save(false)
+  save('calc')
   const a = answer(r), k = r.pick
   $('answer').className = `answer ${a.c}`
   $('answer').innerHTML = `<div class="tag">${a.tag}</div><div class="big">${a.big}</div>${a.lines.map(l => `<div class="math">${l}</div>`).join('')}`
@@ -155,7 +157,7 @@ function renderRev() {
     $('ranswer').innerHTML = `<div class="tag">CHECK YOUR NUMBERS</div>${r.errors.map(e => `<p>${e}</p>`).join('')}`
     return
   }
-  save(true)
+  save('rev')
   const a = revAnswer(r)
   $('ranswer').className = `answer ${a.c}`
   $('ranswer').innerHTML = `<div class="tag">${a.tag}</div><div class="big">${a.big}</div>${a.lines.map(l => `<div class="math">${l}</div>`).join('')}`
@@ -171,6 +173,144 @@ function renderRev() {
   }
   $('r-math').innerHTML = table(['Value', 'Result', 'Math'], revMathRows(r).map(([n, v, m]) =>
     `<tr><td><b>${n}</b></td><td><span class="v">${v}</span></td><td class="math">= ${m}</td></tr>`))
+}
+
+// ---------- Trade Study tab ----------
+const SIZE_COLOR = { full: '#d95926', half: '#3987e5', quarter: '#199e70' }   // checked for color-blind readers on the dark panel
+let seed = 1, sim = null, simTimer
+const TOP = 1e9   // nothing is shown above $1 billion: growth like that only means the typed odds are unrealistic
+const whole = v => v >= TOP ? 'over $1 billion' : v >= 1e6 ? `$${num(v / 1e6, 2)} million` : usd(Math.round(v))
+const tooGood = s => sim.rows[0].median > 100 * s.capital ? 'Growth this large means the typed odds are too good to be true. No real trade keeps an edge like this. Lower the win chance or the target.' : ''
+const each = (s, l) => s.n > 1 ? `${plural(l.contracts, 'contract')} in each of ${s.n} related trades` : plural(l.contracts, 'contract')
+
+function studyAnswer(s) {
+  const h = s.levels[1], buy = s.costPer > s.lossPer + 0.005
+  if (!s.f) return { c: 'bad', tag: 'NO EDGE', big: 'No trade at these odds', lines: [
+    `Kelly = ${s.fMath} = ${pct(s.raw)}. Zero or below means the payoff does not cover the risk.`,
+    `You need to win more than ${pct(s.breakeven)} of the time = ${s.beMath}.`] }
+  const lines = [`Risk budget ${h.budgetMath} = ${usd(h.budget)}${s.n > 1 ? ' for each trade' : ''}; ${h.contractsMath}.`]
+  if (h.contracts) lines.unshift(`Risk ${h.riskMath}.`)
+  if (buy && h.contracts) lines.push(`If the stop fails you can lose up to the full premium: ${h.contracts * s.n} x ${usd(s.costPer)} = ${usd(h.cost)}.`)
+  if (s.type.key === 'short') lines.push('Rough guide only: the real loss is not fixed. The cash (strike x 100) or the 100 shares for each contract is not checked here.')
+  return h.contracts ? { c: 'ok', tag: 'HALF KELLY', big: `${each(s, h)}, risking ${usd(h.risk)}`, lines }
+    : { c: 'warn', tag: 'TOO BIG FOR HALF KELLY', big: '0 contracts at Half Kelly', lines }
+}
+function studyMathRows(s) {
+  const rows = [
+    ['Win for 1 contract', usd(s.winPer), s.winMath], ['Loss for 1 contract', usd(s.lossPer), s.lossMath],
+    ['Net odds (b)', `${num(s.b)} to 1`, s.bMath], ['Full Kelly (f)', pct(s.raw), s.fMath],
+    ['Win chance to break even', pct(s.breakeven), s.beMath], ['Edge per $1 risked', usd(s.edge, 2), s.edgeMath]]
+  if (s.costPer > s.lossPer + 0.005) rows.splice(2, 0, ['Full premium for 1 contract', usd(s.costPer), `${usd(inp.sPrem, 2)} x 100, still exposed if the stop fails`])
+  return rows
+}
+function renderStudy() {
+  all('[data-type]').forEach(e => { const on = e.dataset.type === inp.sType; e.classList.toggle('on', on); e.setAttribute('aria-pressed', on) })
+  all('[data-st]').forEach(e => { e.hidden = !e.dataset.st.split(' ').includes(inp.sType) })
+  const s = study(inp)
+  sres = s.errors.length ? null : s
+  sim = null
+  clearTimeout(simTimer)
+  $('sresults').hidden = !sres
+  pdfState()
+  if (!sres) {
+    $('sanswer').className = 'answer warn'
+    $('sanswer').innerHTML = `<div class="tag">CHECK YOUR NUMBERS</div>${s.errors.map(e => `<p>${e}</p>`).join('')}`
+    return
+  }
+  save('study')
+  const a = studyAnswer(s)
+  $('sanswer').className = `answer ${a.c}`
+  $('sanswer').innerHTML = `<div class="tag">${a.tag}</div><div class="big">${a.big}</div>${a.lines.map(l => `<div class="math">${l}</div>`).join('')}`
+  $('s-levels').innerHTML = table(['Size', s.n > 1 ? 'Share for each trade' : 'Share of capital', 'Risk budget', s.n > 1 ? 'Contracts in each trade' : 'Contracts', 'Actual risk'], s.levels.map(l =>
+    `<tr><td><b>${l.label}</b></td>` + [[pct(l.f), l.fMath], [usd(l.budget), l.budgetMath], [l.contracts.toLocaleString('en-US'), l.contractsMath], [usd(l.risk), l.riskMath]]
+      .map(([v, m]) => `<td><span class="v">${v}</span><div class="math">= ${m}</div></td>`).join('') + '</tr>'))
+  $('s-math').innerHTML = table(['Value', 'Result', 'Math'], studyMathRows(s).map(([n, v, m]) =>
+    `<tr><td><b>${n}</b></td><td><span class="v">${v}</span></td><td class="math">= ${m}</td></tr>`))
+  $('s-sens').innerHTML = table(['Win chance', 'Full Kelly', `Contracts at Half Kelly${s.n > 1 ? ', each trade' : ''}`], s.sens.map(x =>
+    `<tr class="${x.shift ? '' : 'sel'}"><td><b>${num(x.winPct)}%</b> ${x.shift ? `(${x.shift > 0 ? '+' : ''}${x.shift} points)` : '(your number)'}</td>` +
+    `<td><span class="v">${pct(x.f)}</span><div class="math">${x.math}${x.f ? '' : ', so no trade'}</div></td><td><span class="v">${x.half.contracts}</span></td></tr>`))
+  $('s-sim').hidden = !s.f
+  if (s.f && tab === 'study') simTimer = setTimeout(runSim, 150)   // wait for a pause in typing
+}
+function runSim() {
+  clearTimeout(simTimer)
+  if (!sres || !sres.f) { sim = null; return }
+  const s = sres, off = s.truth !== inp.sWin
+  sim = { rows: simulate(s, s.truth, seed), right: off ? simulate(s, inp.sWin, seed) : null }
+  $('sim-title').textContent = `${ACCOUNTS.toLocaleString('en-US')} pretend accounts, ${s.trades} trades each`
+  $('sim-intro').textContent = simIntro(s)
+  $('s-simt').innerHTML = table(simHead(s), sim.rows.map((r, k) => `<tr><td><b>${r.label}</b></td>` + simCells(r, k).map((c, i) =>
+    `<td class="${i < 3 ? cls(Math.round(c.raw) / s.capital - 1) : ''}"><span class="${i < 3 ? '' : 'v'}">${i < 3 ? `<b>${c.t}</b>` : c.t}</span></td>`).join('') + '</tr>'))
+  $('sim-math').textContent = simMath(s)
+  drawSim()
+}
+const simIntro = s => `Everyone starts with ${usd(s.capital)} and sizes for a ${num(inp.sWin)}% win chance. The trades really win ${num(s.truth)}% of the time` +
+  (s.truth === inp.sWin ? '.' : s.trueEdge > 1e-9 ? ', so the size is off but there is still an edge.' : ', which is not enough to beat this payoff, so every size should lose over time.') +
+  (s.n > 1 ? ` The ${s.n} related trades win or lose together and count as 1 trade here.` : '')
+const simHead = s => ['Size', 'Typical result (middle account)', 'Unlucky (1 in 10 did worse)', 'Lucky (1 in 10 did better)', 'Ended below the start', 'Fell by half from its high', 'Trades sat out (average)']
+  .concat(sim.right ? [`Typical if ${num(inp.sWin)}% were right`] : [])
+const simCells = (r, k) => [r.median, r.low, r.high].map(v => ({ raw: v, t: whole(v) }))
+  .concat([{ t: pct(r.below, 1) }, { t: pct(r.halved, 1) }, { t: num(r.sat, 1) }], sim.right ? [{ t: whole(sim.right[k].median) }] : [])
+const simMath = s => `Before every trade: contracts = account x Kelly share / ${usd(s.lossPer)}, rounded down. A win adds ${usd(s.winPer)} and a loss takes ${usd(s.lossPer)} for each contract. ` +
+  `Example: ${pct(sim.rows[1].below, 1)} below the start at Half Kelly = ${Math.round(sim.rows[1].below * ACCOUNTS)} of ${ACCOUNTS.toLocaleString('en-US')} accounts. All sizes get the same luck (set ${seed}).`
+
+// 3 sizes x typical (solid) and unlucky (dashed) account
+function drawSim() {
+  const s = sres, box = $('sim-chart'), W = Math.max(320, box.clientWidth - 18 || 800), H = 340, L = 74, R = 74, T = 28, B = 46
+  const at = sim.rows[0].at, vals = sim.rows.flatMap(r => [...r.typical, ...r.unlucky]).map(v => Math.min(v, TOP)), hi = Math.max(...vals), lo = Math.min(...vals)
+  const log = hi > 10 * s.capital   // big growth would flatten every other line, so switch to equal-percent steps
+  let ticks
+  if (log) {
+    ticks = []
+    for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const m of [1, 2, 5]) ticks.push(m * 10 ** e)
+    const a = ticks.filter(v => v <= lo).pop() ?? ticks[0], z = ticks.find(v => v >= hi)
+    ticks = ticks.filter(v => v >= a && v <= z)
+    if (ticks.length > 8) ticks = ticks.filter((v, k) => k === 0 || k === ticks.length - 1 || /^1/.test(String(v)))
+    if (ticks.length > 1 && ticks[1] / ticks[0] < 10 && ticks.length > 5) ticks.shift(), ticks.unshift(10 ** Math.floor(Math.log10(lo)))
+  } else {
+    const raw = hi / 4, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v >= raw)
+    ticks = Array.from({ length: Math.ceil(hi / step - 1e-9) + 1 }, (_, k) => k * step)
+  }
+  const f = log ? v => Math.log(Math.min(v, TOP)) : v => Math.min(v, TOP), y0 = f(ticks[0]), y1 = f(ticks[ticks.length - 1])
+  const X = t => L + (W - L - R) * t / s.trades, Y = v => T + (H - T - B) * (y1 - f(v)) / (y1 - y0)
+  const short = v => v >= 1e9 ? `$${num(v / 1e9, 1)}B` : v >= 1e6 ? `$${num(v / 1e6, 1)}M` : v >= 1e3 && hi >= 1e4 ? `$${num(v / 1e3, 1)}K` : usd(Math.round(v))
+  const line = (v, c, dash) => `<path d="${v.map((y, k) => `${k ? 'L' : 'M'}${X(at[k]).toFixed(1)},${Y(y).toFixed(1)}`).join('')}" fill="none" stroke="${c}" stroke-width="2"${dash ? ' stroke-dasharray="6 5"' : ''} stroke-linejoin="round"/>`
+  let g = `<svg viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-label="Typical and unlucky account over ${s.trades} trades at Full, Half and Quarter Kelly. The table below has the end values.">`
+  ticks.forEach(v => { g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2c3a4f"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${short(v)}</text>` })
+  for (let k = 0; k <= 4; k++) g += `<text x="${X(s.trades * k / 4)}" y="${H - B + 18}" text-anchor="middle">${Math.round(s.trades * k / 4)}</text>`
+  g += `<text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle">Trades taken</text><text x="6" y="16">Account</text>`
+  g += `<line x1="${L}" x2="${W - R}" y1="${Y(s.capital)}" y2="${Y(s.capital)}" stroke="#fff" stroke-width="1.5"/>`
+  sim.rows.forEach(r => { g += line(r.unlucky, SIZE_COLOR[r.key], true) })
+  sim.rows.forEach(r => { g += line(r.typical, SIZE_COLOR[r.key]) })
+  // names at the line ends, pushed apart when they would touch
+  const ends = sim.rows.map(r => ({ r, y: Y(r.median) })).sort((a, b) => a.y - b.y)
+  ends.forEach((e, k) => { e.t = k ? Math.max(e.y, ends[k - 1].t + 16) : e.y })
+  for (let k = ends.length - 1, max = H - B; k >= 0; k--, max = ends[k + 1].t - 16) ends[k].t = Math.min(ends[k].t, max)
+  ends.forEach(e => { g += `<circle cx="${X(s.trades)}" cy="${e.y}" r="4" fill="${SIZE_COLOR[e.r.key]}" stroke="#1b2433" stroke-width="2"/><text x="${X(s.trades) + 9}" y="${e.t + 4}">${e.r.label.split(' ')[0]}</text>` })
+  g += `<g id="shov" visibility="hidden"><line y1="${T}" y2="${H - B}" stroke="#fbbf24"/></g></svg><div class="tip" hidden></div>`
+  box.innerHTML = g
+  const key = (c, dash) => `<svg viewBox="0 0 30 10" aria-hidden="true"><line x1="0" x2="30" y1="5" y2="5" stroke="${c}" stroke-width="3"${dash ? ' stroke-dasharray="6 5"' : ''}/></svg>`
+  $('sim-legend').innerHTML = sim.rows.map(r => `<span>${key(SIZE_COLOR[r.key])}${r.label}</span>`).join('') + `<span>${key('#fff')}Solid = typical account</span><span>${key('#fff', true)}Dashed = unlucky account</span>`
+  $('sim-note').textContent = (tooGood(s) ? tooGood(s) + ' ' : '') + `White line = the ${usd(s.capital)} start.` + (log ? ' The scale is in equal-percent steps because the growth is large.' : '') +
+    (sim.rows.some(r => r.typical.every(v => v === s.capital)) ? ` A flat line on the start means 1 contract is too big for that size: ${sim.rows.filter(r => r.typical.every(v => v === s.capital)).map(r => r.label).join(', ')}.` : '')
+
+  const svg = box.querySelector('svg'), hov = box.querySelector('#shov'), tip = box.querySelector('.tip')
+  let cur = at.length - 1
+  const show = k => {
+    cur = Math.min(at.length - 1, Math.max(0, k))
+    const x = X(at[cur]), z = svg.clientWidth / W
+    hov.setAttribute('visibility', 'visible'); hov.firstChild.setAttribute('x1', x); hov.firstChild.setAttribute('x2', x)
+    tip.hidden = false
+    tip.innerHTML = `After ${plural(at[cur], 'trade')}<br>` + sim.rows.map(r => `${key(SIZE_COLOR[r.key]).replace('<svg', '<svg style="display:inline;width:18px;height:8px"')} ${r.label.split(' ')[0]}: ${whole(r.typical[cur])}, unlucky ${whole(r.unlucky[cur])}`).join('<br>')
+    const px = x * z, w = tip.offsetWidth
+    tip.style.left = Math.max(6, px + 18 + w > box.clientWidth ? px - w - 6 : px + 18) + 'px'
+    tip.style.top = '34px'
+  }
+  const hide = () => { hov.setAttribute('visibility', 'hidden'); tip.hidden = true }
+  svg.addEventListener('pointermove', e => { const b = svg.getBoundingClientRect(); show(Math.round(((e.clientX - b.left) * W / b.width - L) / (W - L - R) * (at.length - 1))) })
+  svg.addEventListener('pointerleave', hide)
+  svg.addEventListener('blur', hide)
+  svg.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); show(cur + (e.key === 'ArrowRight' ? 1 : -1)) } })
 }
 
 // ---------- growth curve: one line, x = share of capital risked, y = typical growth per trade ----------
@@ -319,14 +459,38 @@ function buildRevPdf() {
   })
 }
 
+function buildStudyPdf() {
+  const s = sres, buy = ['long', 'itm'].includes(inp.sType)
+  if (s.f && !sim) runSim()
+  const setup = buy ? `premium ${usd(inp.sPrem, 2)}, target ${usd(inp.sTarget, 2)}, stop ${usd(inp.sStop, 2)}`
+    : inp.sType === 'spread' ? `width ${usd(inp.sWidth, 2)}, credit ${usd(inp.sCredit, 2)}` : `credit ${usd(inp.sCredit, 2)}, planned loss ${usd(inp.sLoss)}`
+  const subtitle = `${s.type.label} - ${setup} - ${usd(s.capital)} risk capital - ${num(inp.sWin)}% win chance` + (s.n > 1 ? ` - ${s.n} related trades` : '')
+  const a = studyAnswer(s)
+  return pdfSheet('Trade Study', subtitle, a.big + (a.c === 'ok' ? ' (Half Kelly)' : ''), (band, row, body) => {
+    band(s.n > 1 ? `Position size for each of ${s.n} related trades` : 'Position size')
+    s.levels.forEach(l => row(l.label, plural(l.contracts, 'contract'), `${l.fMath} = ${pct(l.f)}; ${l.budgetMath} = ${usd(l.budget)}; ${l.contractsMath}. Actual risk ${l.riskMath}`))
+    band('The numbers behind it')
+    studyMathRows(s).forEach(([n, v, m]) => row(n, v, '= ' + m))
+    if (s.type.key === 'short') body.push([{ content: L1(a.lines[a.lines.length - 1]), colSpan: 3 }])
+    band('If the win chance is a few points off')
+    s.sens.forEach(x => row(`${num(x.winPct)}%${x.shift ? '' : ' (your number)'}`, `Full Kelly ${pct(x.f)}`, `${x.math}; ${plural(x.half.contracts, 'contract')} at Half Kelly`))
+    if (!sim) return
+    band(`Simulation: ${ACCOUNTS.toLocaleString('en-US')} pretend accounts, ${s.trades} trades each, true win chance ${num(s.truth)}%`)
+    sim.rows.forEach((r, k) => row(r.label, `Typical ${whole(r.median)}`, `Unlucky 1 in 10 below ${whole(r.low)}; lucky 1 in 10 above ${whole(r.high)}; ${pct(r.below, 1)} ended below the start; ${pct(r.halved, 1)} fell by half from their high; sat out ${num(r.sat, 1)} trades on average` +
+      (sim.right ? `; typical if ${num(inp.sWin)}% were right: ${whole(sim.right[k].median)}` : '')))
+    body.push([{ content: L1(`${tooGood(s) ? tooGood(s) + ' ' : ''}${simIntro(s)} ${simMath(s)} Not a forecast and not a test on real market prices.`), colSpan: 3 }])
+  })
+}
+
 function tick() {
   const f = o => new Date().toLocaleString('en-US', { timeZone: 'America/New_York', ...o })
   $('hdr-time').textContent = f({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
   $('hdr-date').textContent = `${f({ weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} | ET`
 }
 
+const RENDER = { calc: render, rev: renderRev, study: renderStudy }
 all('.ver').forEach(e => { e.textContent = 'v' + VERSION })
-all('[data-f]').forEach(e => e.addEventListener('input', () => { inp[e.dataset.f] = e.value.trim() === '' ? NaN : +e.value; if (isRev(e.dataset.f)) renderRev(); else render() }))
+all('[data-f]').forEach(e => e.addEventListener('input', () => { inp[e.dataset.f] = e.value.trim() === '' ? NaN : +e.value; RENDER[grp(e.dataset.f)]() }))
 all('[data-mode]').forEach(e => e.addEventListener('click', () => { inp.mode = e.dataset.mode; render() }))
 all('[data-level]').forEach(e => e.addEventListener('click', () => { inp.level = e.dataset.level; render() }))
 all('.tab').forEach(e => e.addEventListener('click', () => {
@@ -335,12 +499,22 @@ all('.tab').forEach(e => e.addEventListener('click', () => {
   tab = e.dataset.tab
   pdfState()
   if (res) drawChart(res)
+  if (tab === 'study') runSim()
 }))
-for (const id of ['form', 'rform']) $(id).addEventListener('submit', e => e.preventDefault())
-function resetTab(rev) { for (const k in DEFAULTS) if (isRev(k) === rev) inp[k] = DEFAULTS[k]; fillForm(); render(); renderRev() }
-$('reset').addEventListener('click', () => resetTab(false))
-$('rreset').addEventListener('click', () => resetTab(true))
-// "Use this" is the only thing besides Reset that writes into the boxes, and only on a click
+for (const id of ['form', 'rform', 'sform']) $(id).addEventListener('submit', e => e.preventDefault())
+function resetTab(g) { for (const k in DEFAULTS) if (grp(k) === g) inp[k] = DEFAULTS[k]; fillForm(); render(); renderRev(); renderStudy() }
+$('reset').addEventListener('click', () => resetTab('calc'))
+$('rreset').addEventListener('click', () => resetTab('rev'))
+$('sreset').addEventListener('click', () => resetTab('study'))
+$('sluck').addEventListener('click', () => { seed++; runSim() })
+$('s-types').innerHTML = TYPES.map(t => `<button type="button" class="chip" data-type="${t.key}">${t.label}</button>`).join('')
+all('[data-type]').forEach(e => e.addEventListener('click', () => {
+  if (e.dataset.type === inp.sType) return
+  const t = TYPES.find(x => x.key === e.dataset.type)
+  Object.assign(inp, { sType: t.key, sTrue: NaN }, t.ex)
+  fillForm(); renderStudy()
+}))
+// Reset, "Use this" and picking a position type are the only things that write into the boxes, and only on a click
 $('r-have').addEventListener('click', e => {
   const btn = e.target.closest('[data-use]')
   if (!btn || !rres) return
@@ -353,8 +527,9 @@ $('r-have').addEventListener('click', e => {
 })
 $('pdf').addEventListener('click', () => {
   if (tab === 'rev') { if (rres) buildRevPdf().save(`FOCUS_Kelly_Capital_Needed_${stamp()}.pdf`) }
+  else if (tab === 'study') { if (sres) buildStudyPdf().save(`FOCUS_Kelly_Trade_Study_${stamp()}.pdf`) }
   else if (res) buildPdf().save(`FOCUS_Kelly_Criterion_${stamp()}.pdf`)
 })
 let rz
-window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (res) drawChart(res) }, 100) })
-fillForm(); render(); renderRev(); tick(); setInterval(tick, 1000)
+window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (res) drawChart(res); if (tab === 'study' && sim) drawSim() }, 100) })
+fillForm(); render(); renderRev(); renderStudy(); tick(); setInterval(tick, 1000)

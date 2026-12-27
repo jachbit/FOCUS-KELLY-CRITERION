@@ -2,7 +2,7 @@
    Kelly: f = p - q / b, f = share of the risk capital to LOSE if the trade fails.
    A trade with a stop risks (entry - stop), so the premium paid can be larger than the amount at risk. */
 (function (root) {
-  const VERSION = '1.2.1'
+  const VERSION = '1.3.0'
   const LEVELS = [
     { key: 'full', label: 'Full Kelly', mult: 1 },
     { key: 'half', label: 'Half Kelly', mult: 0.5 },
@@ -11,7 +11,18 @@
   const DEFAULTS = { capital: 5000, winPct: 30, mode: 'option', entry: 1, target: 4, stop: 0, odds: 3, price: 1,
     avgWin: 300, avgLoss: 100, multiplier: 100, level: 'half', customPct: 33,
     // Capital Needed tab (reverse Kelly); rHave is optional
-    rPrem: 2.5, rQty: 2, rWin: 40, rTarget: 7.5, rStop: 0, rHave: 5000 }
+    rPrem: 2.5, rQty: 2, rWin: 40, rTarget: 7.5, rStop: 0, rHave: 5000,
+    // Trade Study tab; sTrue is optional (blank = same as sWin)
+    sType: 'long', sCap: 10000, sWin: 30, sTrue: NaN, sOpen: 1, sTrades: 100,
+    sPrem: 1, sTarget: 4, sStop: 0, sWidth: 5, sCredit: 1.5, sLoss: 400 }
+
+  // Trade Study position types and the worked example each one loads
+  const TYPES = [
+    { key: 'long', label: 'Long call / put', ex: { sPrem: 1, sTarget: 4, sStop: 0, sWin: 30 } },
+    { key: 'itm', label: 'Deep ITM call / put', ex: { sPrem: 20, sTarget: 29, sStop: 14, sWin: 50 } },
+    { key: 'spread', label: 'Credit spread', ex: { sWidth: 5, sCredit: 1.5, sWin: 75 } },
+    { key: 'short', label: 'Cash-secured put / covered call', ex: { sCredit: 2, sLoss: 400, sWin: 70 } },
+  ]
 
   const usd = (n, d) => {
     const dp = d == null ? (Math.abs(n - Math.round(n)) < 0.005 ? 0 : 2) : d
@@ -172,7 +183,95 @@
       beMath: `1 / (1 + ${num(b, 4)})` }
   }
 
-  const api = { VERSION, DEFAULTS, LEVELS, calc, reverse, kelly, growth, zeroGrowth, usd, num, pct }
+  // Trade Study: one position type in, sizes out. Trades that move together share one Kelly size.
+  function study(i) {
+    const e = [], ok = v => Number.isFinite(v), buy = i.sType === 'long' || i.sType === 'itm', spread = i.sType === 'spread'
+    if (!(ok(i.sCap) && i.sCap > 0)) e.push('Risk capital must be more than $0.')
+    if (!(ok(i.sWin) && i.sWin > 0 && i.sWin < 100)) e.push('Win chance must be between 0% and 100%.')
+    if (i.sTrue != null && !Number.isNaN(i.sTrue) && !(i.sTrue > 0 && i.sTrue < 100)) e.push('True win chance must be between 0% and 100%, or leave it blank.')
+    if (!(Number.isInteger(i.sOpen) && i.sOpen >= 1 && i.sOpen <= 20)) e.push('Related trades must be a whole number from 1 to 20.')
+    if (!(Number.isInteger(i.sTrades) && i.sTrades >= 10 && i.sTrades <= 500)) e.push('Trades to simulate must be a whole number from 10 to 500.')
+    if (buy) {
+      if (!(ok(i.sPrem) && i.sPrem > 0)) e.push('Premium must be more than $0.')
+      else {
+        if (!(ok(i.sTarget) && i.sTarget > i.sPrem)) e.push('Target price must be above the premium.')
+        if (!(ok(i.sStop) && i.sStop >= 0 && i.sStop < i.sPrem)) e.push('Stop price must be $0 or more and below the premium.')
+      }
+    } else {
+      if (!(ok(i.sCredit) && i.sCredit > 0)) e.push('Credit must be more than $0.')
+      if (spread && !(ok(i.sWidth) && i.sWidth > i.sCredit)) e.push('Spread width must be more than the credit.')
+      if (!spread && !(ok(i.sLoss) && i.sLoss > 0)) e.push('Planned exit loss must be more than $0.')
+    }
+    if (e.length) return { errors: e }
+
+    const winPer = (buy ? i.sTarget - i.sPrem : i.sCredit) * 100
+    const lossPer = buy ? (i.sPrem - i.sStop) * 100 : spread ? (i.sWidth - i.sCredit) * 100 : i.sLoss
+    const costPer = buy ? i.sPrem * 100 : lossPer   // cash one contract ties up; a short put's full cash is not known here
+    const winMath = buy ? `(target ${usd(i.sTarget, 2)} - premium ${usd(i.sPrem, 2)}) x 100` : `credit ${usd(i.sCredit, 2)} x 100`
+    const lossMath = buy ? `(premium ${usd(i.sPrem, 2)} - stop ${usd(i.sStop, 2)}) x 100`
+      : spread ? `(width ${usd(i.sWidth, 2)} - credit ${usd(i.sCredit, 2)}) x 100` : 'your planned exit loss for 1 contract (rough guide: the real loss is not fixed)'
+    const p = i.sWin / 100, q = 1 - p, b = winPer / lossPer, raw = kelly(p, b), f = raw > 1e-12 ? raw : 0, n = i.sOpen
+    const size = (f0, l) => {
+      const fl = f0 * l.mult / n, budget = i.sCap * fl
+      const byRisk = Math.floor(budget / lossPer + 1e-9), byCash = Math.floor(i.sCap / (costPer * n) + 1e-9)
+      const contracts = Math.min(byRisk, byCash), risk = contracts * n * lossPer
+      return { ...l, f: fl, budget, contracts, risk, cost: contracts * n * costPer,
+        fMath: `${pct(f0)} x ${num(l.mult, 4)}` + (n > 1 ? ` / ${n} related trades` : ''),
+        budgetMath: `${usd(i.sCap)} x ${pct(fl)}`,
+        contractsMath: `${usd(budget, 2)} / ${usd(lossPer, 2)} = ${num(budget / lossPer)}, rounded down to ${byRisk}` + (byCash < byRisk ? `; ${usd(i.sCap)} only covers ${byCash}` : ''),
+        riskMath: `${contracts} x ${n > 1 ? n + ' trades x ' : ''}${usd(lossPer, 2)} = ${usd(risk)}, ${pct(risk / i.sCap)} of ${usd(i.sCap)}` }
+    }
+    const levels = LEVELS.map(l => size(f, l))
+    // the size Kelly gives if the typed win chance moves a few points
+    const sens = [-10, -5, -3, 0, 3, 5, 10].map(d => ({ d, w: i.sWin + d })).filter(x => x.w > 0 && x.w < 100).map(({ d, w }) => {
+      const k = kelly(w / 100, b), fk = k > 1e-12 ? k : 0
+      return { winPct: w, shift: d, f: fk, math: `${num(w / 100, 4)} - ${num(1 - w / 100, 4)} / ${num(b, 4)} = ${pct(k)}`, half: size(fk, LEVELS[1]) }
+    })
+    const truth = ok(i.sTrue) ? i.sTrue : i.sWin
+    return { errors: e, p, q, b, raw, f, n, winPer, lossPer, costPer, winMath, lossMath, levels, sens, truth, capital: i.sCap, trades: i.sTrades,
+      type: TYPES.find(t => t.key === i.sType), breakeven: 1 / (1 + b), edge: p * b - q, trueEdge: truth / 100 * b - (1 - truth / 100),
+      bMath: `win ${usd(winPer, 2)} / loss ${usd(lossPer, 2)}`,
+      fMath: `p - q / b = ${num(p, 4)} - ${num(q, 4)} / ${num(b, 4)} = ${num(p, 4)} - ${num(q / b, 4)}`,
+      edgeMath: `${num(p, 4)} x $${num(b, 4)} - ${num(q, 4)} x $1`,
+      beMath: `${usd(lossPer, 2)} / (${usd(winPer, 2)} + ${usd(lossPer, 2)})` }
+  }
+
+  // Plays 1,000 pretend accounts through s.trades turns at each size. Whole contracts, re-sized from the account before every turn.
+  // Related trades win or lose together. All sizes see the same luck, and the same seed always gives the same answer.
+  const ACCOUNTS = 1000
+  function simulate(s, winPct, seed) {
+    const T = s.trades, steps = Math.min(T, 100), at = Array.from({ length: steps + 1 }, (_, k) => Math.round(T * k / steps))
+    const p = winPct / 100, win = s.winPer * s.n, loss = s.lossPer * s.n, cost = s.costPer * s.n
+    let a = seed >>> 0
+    const rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+    const wins = Uint8Array.from({ length: ACCOUNTS * T }, () => (rnd() < p ? 1 : 0))
+    const mid = (v, x) => { const k = (v.length - 1) * x, lo = Math.floor(k); return v[lo] + (v[Math.ceil(k)] - v[lo]) * (k - lo) }
+    return s.levels.map(l => {
+      const snap = at.map(() => new Float64Array(ACCOUNTS)), fTurn = l.f * s.n
+      let below = 0, halved = 0, sat = 0
+      for (let j = 0; j < ACCOUNTS; j++) {
+        let acct = s.capital, peak = acct, half = false, k = 1
+        snap[0][j] = acct
+        for (let t = 1; t <= T; t++) {
+          const c = Math.min(Math.floor(acct * fTurn / loss + 1e-9), Math.floor(acct / cost + 1e-9))
+          if (c > 0) acct += wins[j * T + t - 1] ? c * win : -c * loss
+          else sat++
+          if (acct > peak) peak = acct
+          if (acct <= peak / 2) half = true
+          if (t === at[k]) snap[k++][j] = acct
+        }
+        if (acct < s.capital - 0.005) below++
+        if (half) halved++
+      }
+      snap.forEach(v => v.sort())
+      const path = x => snap.map(v => mid(v, x)), last = snap[steps]
+      return { key: l.key, label: l.label, at, typical: path(0.5), unlucky: path(0.1),
+        median: mid(last, 0.5), low: mid(last, 0.1), high: mid(last, 0.9),
+        below: below / ACCOUNTS, halved: halved / ACCOUNTS, sat: sat / ACCOUNTS }
+    })
+  }
+
+  const api = { VERSION, DEFAULTS, LEVELS, TYPES, ACCOUNTS, calc, study, simulate, reverse, kelly, growth, zeroGrowth, usd, num, pct }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Kelly = api
 })(typeof window !== 'undefined' ? window : globalThis)

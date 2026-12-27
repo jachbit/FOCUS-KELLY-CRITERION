@@ -7,9 +7,13 @@
   Contracts always round down and are capped by the cash needed to buy them.
 - Capital Needed tab = `reverse()`: capital = amount at risk / (f x level), rounded up to the cent, never below the cost to buy; its fields start with `r`
   (rPrem, rQty...), are saved and reset separately from the Calculator's, and have their own PDF (`buildRevPdf`).
+- Trade Study tab = `study()` + `simulate()`; fields start with `s`, saved and reset on their own (`grp()` in app.js), PDF = `buildStudyPdf`. Loss used: premium - stop (long / ITM),
+  width - credit (spread), typed planned loss (short put / covered call, marked rough guide). n related trades: share = f x level / n, and they win or lose together in the simulation.
+  Simulation: 1,000 accounts, seeded (same seed = same answer, `Run again with new luck` = next seed), same luck for all sizes, whole contracts re-sized before every trade, sits out when 1 contract is too big.
+  Always worded as playing out the typed odds, never a forecast or backtest. Picking a type loads its example (`TYPES[].ex`).
 - The default example is the user's slide ($5,000, 30%, 3 to 1). The slide rounds 6.67% to 7% and quarter Kelly up to 1 contract;
   the page keeps exact numbers (quarter = 0 contracts) on purpose.
-- Form fields are written only on load / Reset / a "Use this" click, never while typing.
+- Form fields are written only on load / Reset / a "Use this" click / picking a Trade Study type, never while typing.
 - Use this (Capital Needed): premium = capital x f / share at risk, rounded down; target and stop scale with it so the payoff stays the same.
   Win chance is labelled "needed", never "suggested" (it is a requirement, not a forecast).
 - PDF: jsPDF from `vendor/` (Latin-1 text only, via `L1()`), no solid fills, subtitle line, 3-line footer.
