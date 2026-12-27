@@ -66,14 +66,14 @@ async function loadChain() {
     inp.oTicker = $('o-ticker').value = sym
     if (!got[0]) {
       chain = null
-      if (fresh) for (const k of ['oSpot', 'oK', 'oBid', 'oAsk', 'oK2', 'oBid2', 'oAsk2', 'oKo', 'oBidO', 'oAskO', 'oTgt', 'oStp', 'oDays', 'oView', 'oEarn']) inp[k] = NaN
+      if (fresh) for (const k of ['oSpot', 'oK', 'oBid', 'oAsk', 'oK2', 'oBid2', 'oAsk2', 'oKo', 'oBidO', 'oAskO', 'oTgt', 'oStp', 'oDays', 'oView', 'oEarn', 'oIv', 'oIvr']) inp[k] = NaN
       if (fresh) { inp.oExp = inp.oEarnDate = ''; if (meta && meta.regularMarketPrice > 0) inp.oSpot = cents(meta.regularMarketPrice) }
       status(meta ? `No option chain found for ${sym} near ${dte} days. Index options (SPX, NDX) are not in this source. Type the numbers yourself.` : `No price came back for ${sym}. Check the ticker or try again. Index options (SPX, NDX) are not in this source. You can also type the numbers yourself.`, true)
     } else {
       const c = got[0], spot = cents(meta.regularMarketPrice), exp = OptMath.daysTo(today, c.date)
       chain = { ...c, sym, spot }
       Object.assign(inp, { oSpot: spot, oDte: exp, oExp: c.date, oEarnDate: got[1] ? got[1].date : '', oEarnTime: got[1] ? got[1].time : '' })
-      if (fresh) Object.assign(inp, { oView: NaN, oEarn: NaN, oIv: NaN, oIvChg: 0 })
+      if (fresh) Object.assign(inp, { oView: NaN, oEarn: NaN, oIv: NaN, oIvr: NaN, oIvChg: 0 })
       if (fresh || inp.oDays > exp) inp.oDays = Math.max(1, Math.round(exp * 2 / 3))
       const same = !fresh && chain.rows.find(r => Math.abs(r.k - inp.oK) < 0.001 && live(r[leg()]))
       if (isBuy() && same) { takeStrike('oK', same.k); otherStrike(inp.oKo) } else pickStrikes('atm')
@@ -125,7 +125,7 @@ function setPlan() {
 function setSide(k) {
   if (k === inp.oSide) return
   const swap = isBuy() && SIDES[k].buy
-  inp.oSide = k; inp.oIv = NaN
+  inp.oSide = k
   if (swap) { [inp.oK, inp.oKo] = [inp.oKo, inp.oK]; [inp.oBid, inp.oBidO] = [inp.oBidO, inp.oBid]; [inp.oAsk, inp.oAskO] = [inp.oAskO, inp.oAsk] }
   else if (chain) pickStrikes('atm')
   else for (const f of ['oK', 'oBid', 'oAsk', 'oK2', 'oBid2', 'oAsk2', 'oKo', 'oBidO', 'oAskO']) inp[f] = NaN
@@ -154,12 +154,28 @@ function optForm() {
   else fill('o-pick2', leg(), inp.oK2, r => (s.call ? r.k > inp.oK : r.k < inp.oK))
 }
 
+// ---------- volatility: IV and EM are one number shown two ways; inp.oIv is NaN while the market's own IV is used ----------
+const emMath = (iv, S = inp.oSpot, d = inp.oDte) => `${usd(S, 2)} x ${pct(iv, 1)} x sqrt(${d} / 365) = +/- ${usd(OptMath.em(S, iv, d), 2)}`
+const ivrNote = v => !Number.isFinite(v) || v < 0 || v > 100 ? 'IV Rank: copy it from your broker. It is a guide only and changes no number.'
+  : v >= 50 ? `IV Rank ${num(v)} is high: options cost more than usual. This tends to suit credit spreads, and a drop in IV hurts calls and puts you bought.`
+    : v < 25 ? `IV Rank ${num(v)} is low: options cost less than usual. This tends to suit buying calls and puts.` : `IV Rank ${num(v)} is in the middle: no strong lean to buying or selling.`
+function fillVol(q) {
+  const mine = Number.isFinite(inp.oIv), iv = mine ? inp.oIv / 100 : q.iv, put = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v }   // never write into the box being typed in
+  const em = iv > 0 && inp.oSpot > 0 && inp.oDte > 0 ? OptMath.em(inp.oSpot, iv, inp.oDte) : null
+  put('o-iv', iv ? +(iv * 100).toFixed(1) : ''); put('o-em', em ? em.toFixed(2) : '')
+  $('o-mktiv').disabled = !mine
+  $('o-ivrnote').textContent = ivrNote(inp.oIvr)
+  $('o-volnote').textContent = !q.iv ? 'Filled in from the bid and ask when the numbers above are complete.' : q.noMarketIv ? 'No IV fits these quotes, so yours is used for everything.'
+    : `Market: IV ${pct(q.iv, 1)}, EM ${emMath(q.iv)} by expiration.${mine ? ' Yours is used for your view only.' : ' Type over either box to use your own.'}`
+}
+
 // ---------- results ----------
 function renderOpt() {
   optForm()
   sres = null; sim = null
   clearTimeout(optTimer); clearTimeout(simTimer)
   const q = OptMath.setup(inp, etToday())
+  fillVol(q)
   pdfState()
   $('sresults').hidden = true
   if (q.errors.length) {
@@ -176,14 +192,14 @@ function computeOpt() {
   clearTimeout(optTimer)
   const q = OptMath.setup(inp, etToday())
   if (q.errors.length) return
-  const own = Number.isFinite(inp.oView), V = inp.oView, S = q.S0
+  const hasV = Number.isFinite(inp.oView), V = hasV ? inp.oView : null, S = q.S0, own = hasV || (q.typedIv && !q.noMarketIv)
   const o = q.buy ? OptMath.setup(OptMath.mirror(inp), etToday()) : null, pair = o && !o.errors.length ? o : null
-  const views = own ? [S - (V - S) / 2, S, S + (V - S) / 2] : []
-  const jobs = [{ q, view: null }, ...(own ? [{ q, view: V }] : []), ...views.map(view => ({ q, view })), ...(pair ? [{ q: pair, view: null }, ...(own ? [{ q: pair, view: V }] : [])] : [])]
-  const r = OptMath.simulate(jobs, seed), mkt = r[0], me = own ? r[1] : r[0], rest = r.slice(own ? 5 : 1)
+  const views = hasV ? [S - (V - S) / 2, S, S + (V - S) / 2] : []
+  const jobs = [{ q, view: null }, ...(own ? [{ q, view: V, own: true }] : []), ...views.map(view => ({ q, view, own: true })), ...(pair ? [{ q: pair, view: null }, ...(own ? [{ q: pair, view: V, own: true }] : [])] : [])]
+  const r = OptMath.simulate(jobs, seed), mkt = r[0], me = own ? r[1] : r[0], rest = r.slice(own ? 2 + views.length : 1)
   const size = x => LEVELS.map(l => sizeOf(inp.oCap, inp.oOpen, x.unit, q.maxLoss, x.f, l))
-  sres = { real: true, q, own, V, mkt, me, f: me.f, n: inp.oOpen, capital: inp.oCap, trades: inp.oTrades, lossPer: me.unit, winPer: me.avgWin, costPer: q.maxLoss, trueEdge: 1,
-    levels: size(me), sens: own ? [[V, me], ...views.map((v, k) => [v, r[2 + k]]).reverse()].map(([v, x]) => ({ v, x, half: size(x)[1] })) : [],
+  sres = { real: true, q, own, hasV, V, mkt, me, f: me.f, n: inp.oOpen, capital: inp.oCap, trades: inp.oTrades, lossPer: me.unit, winPer: me.avgWin, costPer: q.maxLoss, trueEdge: 1,
+    levels: size(me), sens: hasV ? [[V, me], ...views.map((v, k) => [v, r[2 + k]]).reverse()].map(([v, x]) => ({ v, x, half: size(x)[1] })) : [],
     pair: pair ? { q: pair, mkt: rest[0], me: own ? rest[1] : rest[0], half: sizeOf(inp.oCap, inp.oOpen, (own ? rest[1] : rest[0]).unit, pair.maxLoss, (own ? rest[1] : rest[0]).f, LEVELS[1]) } : null, pairErr: o && !pair ? o.errors[0] : '' }
   showOpt(sres)
   pdfState()
@@ -193,18 +209,21 @@ const optWarnings = s => {
   if (wide > 0.1) out.push(`Wide quotes: the bid/ask gap is ${pct(wide, 0)} of the price. Getting out can cost more than shown.`)
   if (chain && chain.sym === inp.oTicker) { const r = chain.rows.find(x => x.k === inp.oK); if (r && r[leg()].oi < 100) out.push(`Thin option: open interest is reported as ${num(r[leg()].oi)}.`) }
   if (q.eDay && !q.J && inp.oEarnDate <= q.exitDate) out.push(`Earnings on ${niceDate(inp.oEarnDate)} fall inside this trade. Type an expected earnings move under Fine-tuning.`)
-  if (q.typedIv) out.push(`You typed the IV, so the market column is no longer the market's own odds.`)
+  if (q.noMarketIv) out.push(`No IV fits these quotes, so the market column uses the IV you typed. It is not the market's own odds.`)
   if (!q.buy) out.push('Early assignment and shares after expiration are not simulated.')
   return out
 }
-const viewText = s => `${inp.oTicker} averages ${usd(s.V, 2)} on ${niceDate(s.q.exitDate)} (${signed(s.V / s.q.S0 - 1)})`
+const ownVol = s => s.q.typedIv && !s.q.noMarketIv
+const viewText = s => [s.hasV ? `${inp.oTicker} averages ${usd(s.V, 2)} on ${niceDate(s.q.exitDate)} (${signed(s.V / s.q.S0 - 1)})` : '',
+  ownVol(s) ? `${s.hasV ? '' : inp.oTicker + ' '}moves with your IV of ${pct(s.q.ivOwn, 1)}, not the market's ${pct(s.q.iv, 1)}` : ''].filter(Boolean).join(' and ')
+const viewName = s => [s.hasV ? usd(s.V, 2) : '', ownVol(s) ? `IV ${pct(s.q.ivOwn, 1)}` : ''].filter(Boolean).join(', ')
 function optAnswer(s) {
   const q = s.q, h = s.levels[1], name = `${inp.oTicker} ${niceDate(q.expDate)} ${legName()}`, lines = []
   if (!s.own) return { c: 'warn', tag: `${q.side.label.toUpperCase()} - NO VIEW YET`, big: 'Type where you expect the stock to be', lines: [
     `${name}. At the market's own odds this trade makes ${usd(s.mkt.ev, 2)} for 1 contract on average.`,
     `That is normal: the option price already holds the market's odds, and you pay ${usd(q.spreadCost, 2)} of bid/ask gap plus commission. Your view is what can add an edge.`] }
   if (!s.f) return { c: 'bad', tag: `${q.side.label.toUpperCase()} - NO EDGE`, big: 'No trade, even if your view is right', lines: [
-    `${name}, if ${viewText(s)}: ${evMath(s.me)}.`, s.me.ev > 0 ? 'That is too close to zero to call an edge.' : 'The move is too small, too slow or the wrong way for this option and plan.'] }
+    `${name}, if ${viewText(s)}: ${evMath(s.me)}.`, s.me.ev > 0 ? 'That is too close to zero to call an edge.' : s.hasV ? 'The move is too small, too slow or the wrong way for this option and plan.' : 'A different IV alone does not pay for this option and plan. Add the stock price you expect.'] }
   lines.push(`${name}, if ${viewText(s)}.`)
   if (h.contracts) lines.push(`Average loss ${h.riskMath}. The most you can lose is ${h.contracts * s.n} x ${usd(q.maxLoss, 2)} = ${usd(h.cost)}.`)
   lines.push(`Risk budget ${h.budgetMath} = ${usd(h.budget)}${s.n > 1 ? ' for each trade' : ''}; ${h.contractsMath}.`)
@@ -224,10 +243,15 @@ function optMathRows(s) {
   rows.push(['Most you can lose', usd(q.maxLoss, 2), q.buy ? `${usd(q.entry * 100)} + ${fee}` : `(width ${usd(q.width, 2)} - credit ${usd(q.entry, 2)}) x 100 + ${fee}`])
   rows.push(['Bid/ask gap, in and out', usd(q.spreadCost, 2), q.buy ? `(ask ${usd(i.oAsk, 2)} - bid ${usd(i.oBid, 2)}) x 100` : `(${usd(i.oAsk - i.oBid, 2)} + ${usd(i.oAsk2 - i.oBid2, 2)}) x 100`])
   rows.push(['Break-even at expiration', usd(q.be, 2), `${usd(i.oK, 2)} ${q.call ? '+' : '-'} ${usd(q.entry, 2)}, ${signed(q.be / q.S0 - 1)} from ${usd(q.S0, 2)}, before commission`])
-  rows.push(['Volatility (IV)', pct(q.iv, 1), q.typedIv ? 'typed in' : `the volatility that gives today's middle price of ${usd(q.mid, 2)}`])
+  rows.push(['Market IV', pct(q.iv, 1), q.noMarketIv ? 'typed in, no IV fits the quotes' : `the volatility that gives today's middle price of ${usd(q.mid, 2)}`])
+  rows.push(['Market EM by expiration', `+/- ${usd(OptMath.em(q.S0, q.iv, i.oDte), 2)}`, `${emMath(q.iv, q.S0)}, so ${usd(q.S0 - OptMath.em(q.S0, q.iv, i.oDte), 2)} to ${usd(q.S0 + OptMath.em(q.S0, q.iv, i.oDte), 2)}`])
+  if (ownVol(s)) rows.push(['Your IV and EM', `${pct(q.ivOwn, 1)}, +/- ${usd(OptMath.em(q.S0, q.ivOwn, i.oDte), 2)}`, `${emMath(q.ivOwn, q.S0)}; moves the stock in your view, option prices keep the market IV`])
+  if (i.oIvChg) rows.push(['IV change', `${i.oIvChg > 0 ? '+' : ''}${num(i.oIvChg)} points`, `option prices go from IV ${pct(q.iv, 1)} to ${pct(Math.max(0, q.iv + i.oIvChg / 100), 1)} by ${niceDate(q.exitDate)}, in both columns`])
+  if (Number.isFinite(i.oIvr)) rows.push(['IV Rank', num(i.oIvr), `${ivrNote(i.oIvr).replace(/^IV Rank \S+ is /, '')} Typed in; changes no number`])
   if (q.J) rows.push(['Earnings night', pct(i.oEarn / 100, 1), `typical move typed in, taken out of the other nights so the total still fits the option price`])
   rows.push([`Usual range by ${niceDate(q.exitDate)}`, `+/- ${pct(sd, 1)}`, `about 2 out of 3 paths, ${usd(q.S0 * Math.exp(-sd), 2)} to ${usd(q.S0 * Math.exp(sd), 2)}, over ${plural(q.X, 'trading day')}`])
-  if (s.own) rows.push(["Market's chance of your price", pct(OptMath.reach(q, s.V), 1), `chance of ${usd(s.V, 2)} or ${s.V >= q.S0 ? 'higher' : 'lower'} on ${niceDate(q.exitDate)}`])
+  if (ownVol(s)) rows.push(['Usual range, your IV', `+/- ${pct(Math.sqrt(q.ownToExit), 1)}`, `${usd(q.S0 * Math.exp(-Math.sqrt(q.ownToExit)), 2)} to ${usd(q.S0 * Math.exp(Math.sqrt(q.ownToExit)), 2)} by the same day`])
+  if (s.hasV) rows.push(["Market's chance of your price", pct(OptMath.reach(q, s.V), 1), `chance of ${usd(s.V, 2)} or ${s.V >= q.S0 ? 'higher' : 'lower'} on ${niceDate(q.exitDate)}`])
   const word = q.buy ? 'option at' : 'buy back at'
   if (q.byStock) {
     if (q.hasT) rows.push(['Target', usd(i.oTgt, 2), `stock price; ${word} about ${usd(q.closeAt(i.oTgt, q.X / 2), 2)} if hit halfway through`])
@@ -258,7 +282,7 @@ function showOpt(s) {
   $('sresults').hidden = false
   $('sanswer').className = `answer ${a.c}`
   $('sanswer').innerHTML = `<div class="tag">${esc(a.tag)}</div><div class="big">${a.big}</div>${a.lines.map(l => `<div class="math">${l}</div>`).join('')}${warn.map(w => `<p class="note">${w}</p>`).join('')}`
-  $('o-odds').innerHTML = table(['Result', "Market's odds", s.own ? `Your view: ${usd(s.V, 2)}` : 'Your view: none yet'], oddsRows(s.mkt, s.me).map(([n, m, v]) => `<tr><td><b>${n}</b></td><td><span class="v">${m}</span></td><td><span class="v">${s.own ? v : '-'}</span></td></tr>`))
+  $('o-odds').innerHTML = table(['Result', "Market's odds", s.own ? `Your view: ${viewName(s)}` : 'Your view: none yet'], oddsRows(s.mkt, s.me).map(([n, m, v]) => `<tr><td><b>${n}</b></td><td><span class="v">${m}</span></td><td><span class="v">${s.own ? v : '-'}</span></td></tr>`))
   $('o-oddsm').innerHTML = `Average result = win chance x average win - loss chance x average loss.<br>Market: ${evMath(s.mkt)}${s.own ? `<br>Your view: ${evMath(s.me)}` : ''}`
   $('o-pairbox').hidden = !q.buy
   if (s.pair) {
@@ -270,7 +294,7 @@ function showOpt(s) {
     `<tr><td><b>${l.label}</b></td>` + [[pct(l.f), l.fMath], [usd(l.budget), l.budgetMath], [l.contracts.toLocaleString('en-US'), l.contractsMath], [usd(l.risk), l.riskMath], [usd(l.cost), `${l.contracts * s.n} x ${usd(q.maxLoss, 2)}, ${pct(l.cost / s.capital, 1)} of capital`]]
       .map(([v, m]) => `<td><span class="v">${v}</span><div class="math">= ${m}</div></td>`).join('') + '</tr>'))
   $('s-math').innerHTML = table(['Value', 'Result', 'Math'], optMathRows(s).map(([n, v, m]) => `<tr><td><b>${n}</b></td><td><span class="v">${v}</span></td><td class="math">= ${m}</td></tr>`))
-  $('s-sensbox').hidden = !s.own
+  $('s-sensbox').hidden = !s.hasV
   $('s-sens').innerHTML = table(['Stock averages', 'Win chance', 'Average result, 1 contract', 'Full Kelly', 'Contracts at Half Kelly'], s.sens.map((x, k) =>
     `<tr class="${k ? '' : 'sel'}"><td><b>${usd(x.v, 2)}</b> ${sensName[k]}</td><td><span class="v">${pct(x.x.p, 1)}</span></td><td class="${cls(x.x.ev / 100)}">${usd(x.x.ev, 2)}</td><td><span class="v">${pct(x.x.f)}</span></td><td><span class="v">${x.half.contracts}</span></td></tr>`))
   $('s-sim').hidden = !s.f
@@ -282,7 +306,7 @@ function buildOptPdf() {
   const s = sres, q = s.q, a = optAnswer(s), i = inp
   if (s.f && !sim) runSim()
   const plan = `${q.buy ? 'pay' : 'credit'} ${usd(q.entry, 2)}, ${q.byStock ? 'stock ' : ''}target ${q.hasT ? usd(i.oTgt, 2) : 'none'}, stop ${q.hasS ? usd(i.oStp, 2) : 'none'}, out by ${niceDate(q.exitDate)}`
-  const subtitle = `${i.oTicker} ${usd(q.S0, 2)} - ${q.side.label} ${legName()} ${niceDate(q.expDate)} - ${plan} - view ${s.own ? usd(s.V, 2) : 'none'} - ${usd(s.capital)} risk capital${s.n > 1 ? ` - ${s.n} related trades` : ''}`
+  const subtitle = `${i.oTicker} ${usd(q.S0, 2)} - ${q.side.label} ${legName()} ${niceDate(q.expDate)} - ${plan} - view ${s.own ? viewName(s) : 'none'} - ${usd(s.capital)} risk capital${s.n > 1 ? ` - ${s.n} related trades` : ''}`
   return pdfSheet(`Option Study ${i.oTicker}`, subtitle, a.big + (a.c === 'ok' ? ' (Half Kelly)' : ''), (band, row, body) => {
     const note = t => body.push([{ content: L1(t), colSpan: 3 }])
     band('Market odds and your view')
@@ -298,7 +322,7 @@ function buildOptPdf() {
     s.levels.forEach(l => row(l.label, plural(l.contracts, 'contract'), `${l.fMath} = ${pct(l.f)}; ${l.budgetMath} = ${usd(l.budget)}; ${l.contractsMath}. Average loss ${l.riskMath}. Most you can lose ${usd(l.cost)}`))
     band('The numbers behind it')
     optMathRows(s).forEach(([n, v, m]) => row(n, v, '= ' + m))
-    if (s.own) { band('If the stock does something else'); s.sens.forEach((x, k) => row(`${usd(x.v, 2)} ${sensName[k]}`, `${usd(x.x.ev, 2)} average`, `win chance ${pct(x.x.p, 1)}; Full Kelly ${pct(x.x.f)}; ${plural(x.half.contracts, 'contract')} at Half Kelly`)) }
+    if (s.hasV) { band('If the stock does something else'); s.sens.forEach((x, k) => row(`${usd(x.v, 2)} ${sensName[k]}`, `${usd(x.x.ev, 2)} average`, `win chance ${pct(x.x.p, 1)}; Full Kelly ${pct(x.x.f)}; ${plural(x.half.contracts, 'contract')} at Half Kelly`)) }
     if (sim) {
       band(`${ACCOUNTS.toLocaleString('en-US')} pretend accounts, ${s.trades} trades like this one`)
       sim.rows.forEach((r, k) => row(r.label, `Typical ${whole(r.median)}`, `Unlucky 1 in 10 below ${whole(r.low)}; lucky 1 in 10 above ${whole(r.high)}; ${pct(r.below, 1)} ended below the start; ${pct(r.halved, 1)} fell by half; typical if the market's odds are right: ${whole(sim.right[k].median)}`))
@@ -321,6 +345,10 @@ function initOpt() {
   pick('o-pick', 'oK'); pick('o-pick2', 'oK2'); pick('o-picko', 'oKo')
   $('oform').addEventListener('submit', e => { e.preventDefault(); if (document.activeElement === $('o-ticker') || document.activeElement === $('o-dte')) loadChain() })
   $('o-load').addEventListener('click', loadChain)
+  $('o-iv').addEventListener('input', e => { inp.oIv = e.target.value.trim() === '' ? NaN : +e.target.value; renderStudy() })
+  $('o-em').addEventListener('input', e => { inp.oIv = e.target.value.trim() === '' ? NaN : +(OptMath.ivFromEm(inp.oSpot, +e.target.value, inp.oDte) * 100).toFixed(6); renderStudy() })
+  for (const id of ['o-iv', 'o-em']) $(id).addEventListener('blur', () => fillVol(OptMath.setup(inp, etToday())))   // an emptied box goes back to the market's number
+  $('o-mktiv').addEventListener('click', () => { inp.oIv = NaN; renderStudy() })
   $('o-dte').addEventListener('input', () => { inp.oExp = '' })
   $('o-earn').addEventListener('input', e => { inp.oEarnDate = e.target.value; inp.oEarnTime = ''; renderStudy() })
   $('oreset').addEventListener('click', () => { chain = null; loadNo++; $('o-load').disabled = false; resetTab('opt'); status(OPT_HELLO) })

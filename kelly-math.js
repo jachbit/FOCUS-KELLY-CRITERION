@@ -2,7 +2,7 @@
    Kelly: f = p - q / b, f = share of the risk capital to LOSE if the trade fails.
    A trade with a stop risks (entry - stop), so the premium paid can be larger than the amount at risk. */
 (function (root) {
-  const VERSION = '1.4.0'
+  const VERSION = '1.5.0'
   const LEVELS = [
     { key: 'full', label: 'Full Kelly', mult: 1 },
     { key: 'half', label: 'Half Kelly', mult: 0.5 },
@@ -18,7 +18,7 @@
     // Trade Study, real option (option-math.js). NVDA close of 2026-12-24 as the example until a chain is loaded; NaN = optional and blank
     oTicker: 'NVDA', oSide: 'call', oSpot: 141.83, oDte: 19, oExp: '', oK: 150, oBid: 3.3, oAsk: 3.4, oK2: NaN, oBid2: NaN, oAsk2: NaN,
     oKo: 150, oBidO: 11.05, oAskO: 11.2, oBy: 'option', oTgt: 6.8, oStp: 1.7, oDays: 14, oView: 150, oCap: 10000, oOpen: 1, oTrades: 100,
-    oFee: 0.65, oRate: 4, oIv: NaN, oIvChg: 0, oEarnDate: '', oEarn: NaN }
+    oFee: 0.65, oRate: 4, oIv: NaN, oIvr: NaN, oIvChg: 0, oEarnDate: '', oEarn: NaN }
 
   // Trade Study position types and the worked example each one loads
   const TYPES = [

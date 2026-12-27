@@ -119,7 +119,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
       <div id="hdr-date"></div>
     </div>
     <div class="hdr-btns">
-      <a class="btn" href="FOCUS_Kelly_User_Guide.pdf?v=1.4.0" target="_blank" rel="noopener">User Guide</a>
+      <a class="btn" href="FOCUS_Kelly_User_Guide.pdf?v=1.5.0" target="_blank" rel="noopener">User Guide</a>
       <button type="button" id="pdf">Save PDF</button>
     </div>
   </div>
@@ -273,7 +273,20 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
           <label>Its bid ($)<input type="number" step="any" min="0" data-f="oBid2"></label>
           <label>Its ask ($)<input type="number" step="any" min="0" data-f="oAsk2"></label>
         </div>
-        <h3>2. Your plan</h3>
+        <h3>2. Volatility</h3>
+        <div class="pair">
+          <label>IV (%)<input type="number" step="any" min="0" id="o-iv"></label>
+          <label>EM: Expected Move ($)<input type="number" step="any" min="0" id="o-em"></label>
+        </div>
+        <span class="hint" id="o-volnote"></span>
+        <button type="button" id="o-mktiv">Use market IV</button>
+        <div class="pair">
+          <label>IV Rank (0 to 100)<input type="number" step="any" min="0" max="100" data-f="oIvr"></label>
+          <label>IV change (points)<input type="number" step="any" data-f="oIvChg"></label>
+        </div>
+        <span class="hint" id="o-ivrnote"></span>
+        <span class="hint">IV change = how far you expect IV to move by your exit day. Example: -5 for calmer prices. This one changes the results.</span>
+        <h3>3. Your plan</h3>
         <div class="chips">
           <button type="button" class="chip" data-by="option">Option prices</button>
           <button type="button" class="chip" data-by="stock">Stock prices</button>
@@ -284,10 +297,10 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
         </div>
         <label>Get out after (days)<input type="number" step="1" min="1" data-f="oDays">
           <span class="hint">Blank = hold to expiration. Blank target or stop = none.</span></label>
-        <h3>3. Your view</h3>
+        <h3>4. Your view</h3>
         <label>Stock price you expect by then ($)<input type="number" step="any" min="0" data-f="oView">
           <span class="hint">Your best guess of the average, not a hope. Blank = only the market's odds.</span></label>
-        <h3>4. Your money</h3>
+        <h3>5. Your money</h3>
         <div class="pair">
           <label>Risk capital ($)<input type="number" step="any" min="0" data-f="oCap"></label>
           <label>Related trades<input type="number" step="1" min="1" max="20" data-f="oOpen"></label>
@@ -304,8 +317,6 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
         <details><summary>Fine-tuning (optional)</summary>
           <label>Commission per contract, each way ($)<input type="number" step="any" min="0" data-f="oFee"></label>
           <label>Interest rate (%)<input type="number" step="any" min="0" data-f="oRate"></label>
-          <label>IV (%)<input type="number" step="any" min="0" data-f="oIv"><span class="hint">Blank = worked out from the bid and ask.</span></label>
-          <label>IV change by your exit day (points)<input type="number" step="any" data-f="oIvChg"><span class="hint">Example: -5 if you expect calmer prices.</span></label>
           <label>Earnings date<input type="date" id="o-earn"></label>
           <label>Typical earnings move (%)<input type="number" step="any" min="0" data-f="oEarn"><span class="hint">The option loses that extra value the next day.</span></label>
         </details>
@@ -422,6 +433,8 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
           <li><b>Load chain</b> finds the expiration nearest your days and fills in the bid and ask. US stocks and ETFs only.</li>
           <li>The page plays out 10,000 stock paths and prices the option along the way, with time decay, the bid/ask gap, overnight gaps and commission.</li>
           <li><b>Market's odds</b>: the option price already holds them, so with no view the trade loses about what it costs to get in and out.</li>
+          <li><b>IV and EM</b> are the same thing: EM = stock price x IV x square root of (days / 365). Change one and the other follows. Yours moves the stock in your view only; the market's odds keep the quoted IV.</li>
+          <li><b>IV Rank</b> is a guide you copy from your broker. It does not change any number.</li>
           <li><b>Your view</b> is the only edge. If it is wrong, so is the Kelly size. Check the table for half of your move.</li>
         </ul></div>
       <div class="card"><h3>Why use less than Full Kelly?</h3>
@@ -436,6 +449,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
       <div class="card"><h3>Privacy</h3>
         <p>No account. Your numbers are saved only in this browser. Load chain sends the ticker and date to our own data helper, which reads public Yahoo and Nasdaq pages. Nothing else you type is sent.</p></div>
       <div class="card"><h3>Version history</h3>
+        <p><b>v1.5.0</b> (2026-12-27): editable IV, Expected Move and IV Rank for a real option.</p>
         <p><b>v1.4.0</b> (2026-12-27): Trade Study with a real option. Chain by ticker and days, simulated price paths, call and put side by side.</p>
         <p><b>v1.3.0</b> (2026-12-27): Trade Study tab. Four position types, related trades, and a simulation of 1,000 accounts.</p>
         <p><b>v1.2.1</b> (2026-12-23): User Guide button.</p>
@@ -452,9 +466,9 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
 
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jspdf.plugin.autotable.min.js"></script>
-<script src="kelly-math.js?v=1.4.0"></script>
-<script src="option-math.js?v=1.4.0"></script>
-<script src="option-ui.js?v=1.4.0"></script>
-<script src="app.js?v=1.4.0"></script>
+<script src="kelly-math.js?v=1.5.0"></script>
+<script src="option-math.js?v=1.5.0"></script>
+<script src="option-ui.js?v=1.5.0"></script>
+<script src="app.js?v=1.5.0"></script>
 </body>
 </html>

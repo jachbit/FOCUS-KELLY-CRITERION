@@ -188,6 +188,14 @@ t('option study: zero or missing quotes and bad plans are refused, never replace
   for (const o of [{ oBid: 0 }, { oAsk: NaN }, { oAsk: 3 }, { oTgt: 3 }, { oStp: 3.3 }, { oDays: 20 }, { oDte: 0 }, { oDte: 1.5 }, { oK: NaN }, { oView: 0 }, { oEarn: 5 }, { oEarnDate: '2027-01-06', oEarn: 30 },
     { ...SPR, oK2: 140 }, { ...SPR, oBid2: 0 }, { ...SPR, oAsk2: 2.6 }, { ...SPR, oTgt: 1.2 }, { ...SPR, oStp: 1 }, { oBy: 'stock', oTgt: 140, oStp: 130 }, { oBy: 'stock', oTgt: 150, oStp: 145 }]) assert(op(o).errors.length, JSON.stringify(o))
 })
+t('typed IV / EM: changes only your view, never the market odds or the option prices', () => {
+  near(O.em(141.83, 0.478, 33), 20.385, 1e-3); near(O.ivFromEm(141.83, O.em(141.83, 0.478, 33), 33), 0.478, 1e-12)
+  const a = op({}), b = op({ oIv: 70 }), c = op({ oIv: 30 }); near(a.iv, b.iv); near(a.ivOwn, a.iv); near(b.ivOwn, 0.7); near(a.midAt(150, 4), b.midAt(150, 4))
+  const [m, m2, hi, lo, same] = O.simulate([{ q: a, view: null }, { q: b, view: null }, { q: b, view: null, own: true }, { q: c, view: null, own: true }, { q: a, view: null, own: true }], 5)
+  near(m.ev, m2.ev); near(m.ev, same.ev); assert(hi.ev > m.ev + 10 && lo.ev < m.ev - 10, `${lo.ev} ${m.ev} ${hi.ev}`)
+  const s = [{ ...SPR, oIv: 25 }, { ...SPR, oIv: 60 }].map(o => O.simulate([{ q: op(o), view: null, own: true }], 5)[0].ev); assert(s[0] > s[1], 'a calmer stock helps the credit spread')
+  for (const o of [{ oIv: 0 }, { oIv: 501 }, { oIvr: -1 }, { oIvr: 101 }, { oIvChg: 300 }, { oIv: 10, oEarnDate: '2027-01-06', oEarn: 6 }]) assert(op(o).errors.length, JSON.stringify(o))
+})
 t('version matches in every file', () => {
   const read = f => require('fs').readFileSync(__dirname + '/' + f, 'utf8'), h = read('index.html')
   assert(h.includes(`kelly-math.js?v=${K.VERSION}"`) && ['app.js', 'option-math.js', 'option-ui.js'].every(f => h.includes(`${f}?v=${K.VERSION}"`)) && h.includes(`<b>v${K.VERSION}</b>`) && h.includes(`User_Guide.pdf?v=${K.VERSION}"`))

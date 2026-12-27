@@ -6,7 +6,7 @@ const all = s => [...document.querySelectorAll(s)]
 
 let inp = { ...DEFAULTS }
 try { inp = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { /* unreadable save: start from the example */ }
-const OPTIONAL = ['rHave', 'sTrue', 'oView', 'oTgt', 'oStp', 'oDays', 'oIv', 'oEarn', 'oK2', 'oBid2', 'oAsk2', 'oKo', 'oBidO', 'oAskO']   // may be left blank on purpose
+const OPTIONAL = ['rHave', 'sTrue', 'oView', 'oTgt', 'oStp', 'oDays', 'oIv', 'oIvr', 'oEarn', 'oK2', 'oBid2', 'oAsk2', 'oKo', 'oBidO', 'oAskO']   // may be left blank on purpose
 for (const k in DEFAULTS) if (typeof DEFAULTS[k] === 'number' && typeof inp[k] !== 'number') inp[k] = OPTIONAL.includes(k) ? NaN : DEFAULTS[k]
 if (!TYPES.some(t => t.key === inp.sType)) inp.sType = DEFAULTS.sType
 let res = null, rres = null, sres = null, tab = 'calc'
@@ -414,7 +414,7 @@ function pdfSheet(title, subtitle, headline, fill) {
   const row = (n, v, m) => body.push([{ content: L1(n), styles: { fontStyle: 'bold' } }, { content: L1(v), styles: { fontStyle: 'bold' } }, L1(m)])
   fill(band, row, body)
 
-  doc.autoTable({
+  doc.autoTable({ rowPageBreak: 'avoid',
     startY: y, body, theme: 'grid', margin: { left: 12, right: 12, top: 14, bottom: 24 },
     styles: { font: 'helvetica', fontSize: 7.5, textColor: [34, 34, 34], cellPadding: 1.1, lineColor: [215, 215, 215], lineWidth: 0.1, overflow: 'linebreak' },
     alternateRowStyles: { fillColor: [252, 252, 252] },

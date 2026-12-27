@@ -34,7 +34,8 @@ console.log(JSON.stringify({
   opt: [['You pay, 1 contract', usd(q.entry * 100), usd(q2.entry * 100)], ['Break-even at expiration', `${usd(q.be, 2)} (${sg(q.be / q.S0 - 1)})`, `${usd(q2.be, 2)} (${sg(q2.be / q2.S0 - 1)})`],
     ["Win chance, market's odds", pct(om.p, 1), pct(pm.p, 1)], ["Average result, market's odds", usd(om.ev, 2), usd(pm.ev, 2)],
     [`Win chance, view of ${usd(V)}`, pct(ov.p, 1), pct(pv.p, 1)], [`Average result, view of ${usd(V)}`, usd(ov.ev, 2), usd(pv.ev, 2)], ['Full Kelly with that view', pct(ov.f), pct(pv.f)], ['Contracts at Half Kelly, $10,000', half(ov, q), half(pv, q2)]],
-  reach: pct(O.reach(q, V), 1),
+  reach: pct(O.reach(q, V), 1), vol: [['Market IV', pct(q.iv, 1), `the volatility that gives the middle price of ${usd(q.mid, 2)}`], ['EM by expiration', `+/- ${usd(O.em(q.S0, q.iv, D.oDte), 2)}`, `${usd(q.S0, 2)} x ${pct(q.iv, 1)} x sqrt(${D.oDte} / 365)`],
+    ['IV from a typed EM of $15', pct(O.ivFromEm(q.S0, 15, D.oDte), 1), `$15 / (${usd(q.S0, 2)} x sqrt(${D.oDte} / 365))`]],
   sim: simRow(sim(30), sim(20)),
   h2: h2.map(x => [x.label, x.useWin == null ? 'Not possible' : num(x.useWin, 1) + '%']) }))
 """
@@ -156,9 +157,10 @@ def build():
     sec("TRADE STUDY: USE A REAL OPTION",
         table(["Step", "What you do"], [
             ["1. Find the option", "Type a US stock or ETF ticker and the days to expiration, press Load chain, pick Buy Call, Buy Put or a credit spread, then the strike"],
-            ["2. Your plan", "Target, stop and the day you get out. Use option prices or stock prices"],
-            ["3. Your view", "The average stock price you expect by that day. Blank = only the market's odds"],
-            ["4. Your money", "Risk capital and related trades. Commission, IV and an earnings move are under Fine-tuning"]], [.20, .80]), sp(5),
+            ["2. Volatility", "IV and EM (Expected Move) are filled in and editable. IV Rank is typed from your broker"],
+            ["3. Your plan", "Target, stop and the day you get out. Use option prices or stock prices"],
+            ["4. Your view", "The average stock price you expect by that day. Blank = only the market's odds"],
+            ["5. Your money", "Risk capital and related trades. Commission and an earnings move are under Fine-tuning"]], [.20, .80]), sp(5),
         P("The page plays out 10,000 stock paths, prices the option along the way, and closes at your target, stop or exit day. Example: NVDA at $141.83 "
           "(Dec 24, 2026 close), Jan 15 expiration, 150 strike, target +100%, stop -50%, out after 14 days."), sp(5),
         table(["Result", "Buy Call $150", "Buy Put $150"], d["opt"], [.44, .28, .28]), sp(5),
@@ -166,6 +168,13 @@ def build():
                  f"<b>Your view is the only edge.</b> Here the market gives the stock a {d['reach']} chance of $150 or higher by the exit day. If the view is wrong, so is the size.",
                  "<b>Check half of your move</b> in the table If the stock does something else before you trust the size."), sp(4),
         P("<b>Not included:</b> bigger surprise moves than usual, dividends, early exercise. Quotes can be delayed. Index options (SPX, NDX) must be typed in.", WARN_S))
+
+    sec("TRADE STUDY: IV, EXPECTED MOVE AND IV RANK",
+        table(["Value", "Result", "Math"], d["vol"], [.27, .15, .58]), sp(5),
+        *bullets("<b>IV and EM are the same thing.</b> Change one and the other follows. Brokers may use a slightly different EM formula; you can type theirs.",
+                 "<b>Yours changes only your view.</b> The market's odds and the option prices keep the market IV. <b>Use market IV</b> undoes your number.",
+                 "<b>IV Rank is a guide only.</b> 50 or more: options cost more than usual, which tends to suit credit spreads. Under 25: cheaper than usual, which tends to suit buying.",
+                 "<b>IV change</b> is different: it moves the option prices by your exit day, so it changes both columns."))
 
     sec("EXIT PLAN",
         table(["Exit", "The idea"], [
@@ -189,6 +198,7 @@ def build():
             ["The page shows an old version", "Press Ctrl+F5. Browsers can keep an old copy for up to 10 minutes after an update"],
             ["Save PDF does nothing", "A box has a number that does not work. The page says which one under CHECK YOUR NUMBERS"]], [.30, .70]))
 
+    s.pop()   # no spacer after the last section: it can start a blank page
     doc.build(s, onFirstPage=T.on_page, onLaterPages=T.on_page)
     print(f"PDF generated: {out}")
     retire_older(out)

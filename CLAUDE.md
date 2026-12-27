@@ -16,6 +16,8 @@
   No IV or Greeks in the data. SPX / NDX not available. Cboe's free chain refuses us (403, tested 2026-12-27).
   Rules: one IV per position, solved from today's mid (whole spread for spreads), drives both the stock paths and the repricing, so with no view the average result = minus the costs (test: "market odds are fair").
   Never add a drift, skew or fill rule that breaks that test. Pay the ask, sell at the bid; a zero or missing quote is refused, never replaced by a mid. Kelly = fastest growth over all simulated results, in units of the average loss.
+  Volatility section: `oIv` is NaN = market IV; IV and EM boxes are one number (EM = S x IV x sqrt(DTE / 365)), written by `fillVol`, never into the focused box. A typed IV / EM moves the stock in the user's view only
+  (`own` variances); market column and option prices keep the solved IV. If no IV fits the quotes the typed one is used for both and the page says so. IV Rank (`oIvr`) is a note only, by design. `oIvChg` changes both columns.
   An average result under 2 standard errors counts as no edge. Earnings move = one-night jump taken out of the other nights. Side by side = `mirror()` (same % plan, or the two stock prices swapped).
 - The default example is the user's slide ($5,000, 30%, 3 to 1). The slide rounds 6.67% to 7% and quarter Kelly up to 1 contract;
   the page keeps exact numbers (quarter = 0 contracts) on purpose.

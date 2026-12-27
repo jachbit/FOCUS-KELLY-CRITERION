@@ -79,6 +79,8 @@
     if (!(ok(i.oFee) && i.oFee >= 0)) e.push('Commission must be $0 or more.')
     if (!(ok(i.oRate) && i.oRate >= 0 && i.oRate < 30)) e.push('Interest rate must be from 0% to 30%.')
     if (ok(i.oIv) && !(i.oIv > 0 && i.oIv <= 500)) e.push('IV must be between 0% and 500%, or blank.')
+    if (ok(i.oIvr) && !(i.oIvr >= 0 && i.oIvr <= 100)) e.push('IV Rank must be from 0 to 100, or blank.')
+    if (ok(i.oIvChg) && Math.abs(i.oIvChg) > 200) e.push('IV change must be between -200 and 200 points.')
     if (ok(i.oEarn) && !(i.oEarn > 0)) e.push('Earnings move must be more than 0%, or blank.')
     if (ok(i.oEarn) && !i.oEarnDate) e.push('Type the earnings date for the earnings move, or clear the move.')
     return e
@@ -109,12 +111,12 @@
     }
     if (e.length) return { errors: e }
 
-    // volatility: typed, or solved from the mid price
+    // volatility solved from the mid price = the market's odds and the option prices. A typed IV only changes how much the stock moves in your view.
     const single = solveIv(call, [{ ...legs[0], sign: 1 }], S0, (i.oBid + i.oAsk) / 2, T, df, 0.4)
     const solved = buy ? single : solveIv(call, legs, S0, mid, T, df, single || 0.4)
-    const iv = ok(i.oIv) ? i.oIv / 100 : solved
+    const typed = ok(i.oIv) ? i.oIv / 100 : null, iv = solved || typed
     if (!iv) return { errors: ['No volatility fits these quotes (common for very deep strikes with a wide bid and ask). Type the IV yourself, or pick another strike.'] }
-    const V0 = iv * iv * T
+    const V0 = iv * iv * T, ivOwn = typed || iv, V0own = ivOwn * ivOwn * T
 
     // earnings: a one-night jump taken out of the total movement, so the option loses that part of its value the next day
     let eDay = 0, J = 0
@@ -125,15 +127,16 @@
     if (eDay && ok(i.oEarn)) {
       J = Math.pow(i.oEarn / 100 * Math.sqrt(Math.PI / 2), 2)   // typical (average) move -> variance
       const max = Math.sqrt(V0 * 0.98) / Math.sqrt(Math.PI / 2)
-      if (J > V0 * 0.98) return { errors: [`The option prices only allow an earnings move up to about ${pct(max, 1)}. Type a smaller move or a higher IV.`] }
+      if (J > V0 * 0.98) return { errors: [`The option prices only allow an earnings move up to about ${pct(max, 1)}. Type a smaller move.`] }
+      if (J > V0own * 0.98) return { errors: ['Your IV or EM is too small to hold the earnings move you typed. Raise it or lower the earnings move.'] }
     }
-    const vd = (V0 - J) / N, m = N <= 60 ? 6 : 2   // price checks after the open: about hourly, or midday and close for long trades
+    const vd = (V0 - J) / N, vdOwn = (V0own - J) / N, m = N <= 60 ? 6 : 2   // price checks after the open: about hourly, or midday and close for long trades
     const chg = (i.oIvChg || 0) / 100, steps = []
     for (let d = 1; d <= X; d++) for (let k = 0; k <= m; k++) {
       const t = d - 1 + NIGHT + (1 - NIGHT) * k / m, jump = k === 0 && d === eDay ? J : 0, dt = k ? (1 - NIGHT) / m : NIGHT
-      steps.push({ t, d, dt, var: vd * dt + jump })
+      steps.push({ t, d, dt, var: vd * dt + jump, own: vdOwn * dt + jump })
     }
-    const offset = mid - net(call, legs, S0, V0, df)   // zero unless the IV was typed
+    const offset = mid - net(call, legs, S0, V0, df)   // zero unless no IV fits the quotes
     const varLeft = t => { const q = Math.max(0, iv + chg * Math.min(1, t / X)) / iv; return (vd * Math.max(0, N - t) + (eDay && t < eDay - 1 + NIGHT - 1e-9 ? J : 0)) * q * q }
     const midAt = (S, t) => { const left = Math.max(0, 1 - t / N); return Math.max(0, net(call, legs, S, varLeft(t), Math.exp(-r * T * left)) + offset * left) }
     const lapse = (v, t) => t >= N - 1e-9 && v < 0.005   // expired worthless: nothing to close, no commission
@@ -152,9 +155,9 @@
     const sOf = t => !hasS ? -Infinity : byStock ? dir * Math.log(i.oStp / S0) : level((buy ? 1 : -1) * i.oStp, t)
     steps.forEach(s => { s.hi = tOf(s.t); s.lo = sOf(s.t) })
     const be = buy ? (call ? i.oK + entry : i.oK - entry) : (call ? i.oK + entry : i.oK - entry)
-    return { errors: e, side, i, S0, T, r, df, N, X, hold, toExp, entry, mid, half, width, legs, iv, typedIv: ok(i.oIv), eDay, J, steps, m, vd, V0, maxLoss, midAt, closeAt, pnlAt, be, buy, dir, call,
+    return { errors: e, side, i, S0, T, r, df, N, X, hold, toExp, entry, mid, half, width, legs, iv, ivOwn, typedIv: !!typed, noMarketIv: !solved, eDay, J, steps, m, vd, V0, maxLoss, midAt, closeAt, pnlAt, be, buy, dir, call,
       hasT, hasS, byStock, exitDate: lastWeekday(addDays(today, hold), today), expDate: addDays(today, i.oDte), fair: S0 * Math.exp(r * T * X / N), spreadCost: 2 * half * 100,
-      varToExit: steps.reduce((a, s) => a + s.var, 0) }
+      varToExit: steps.reduce((a, s) => a + s.var, 0), ownToExit: steps.reduce((a, s) => a + s.own, 0) }
   }
 
   // Kelly over every simulated result: the number of contracts per $1 of capital that grows fastest
@@ -178,13 +181,13 @@
       simple: b ? Math.max(0, K.kelly(p, b)) : 0, unit, f: perDollar * unit }
   }
 
-  // jobs = [{ q: setup, view: average stock price expected on the exit day, or null for the market's odds }]; all jobs see the same luck
+  // jobs = [{ q: setup, view: average stock price expected on the exit day, or null for no direction, own: true = the stock moves with your IV }]; all jobs see the same luck
   function simulate(jobs, seed) {
     const long = jobs.reduce((a, j) => (j.q.steps.length > a.length ? j.q.steps : a), []), n = long.length, z = new Float64Array(n)
-    const sd = long.map(s => Math.sqrt(s.var))
-    const run = jobs.map(({ q, view }) => {
-      const total = Math.log((view || q.fair) / q.S0), all = q.steps.reduce((a, s) => a + s.dt, 0), own = q.steps.map(s => Math.sqrt(s.var))
-      return { q, own, drift: q.steps.map(s => total * s.dt / all - s.var / 2), hi: Float64Array.from(q.steps, s => s.hi), lo: Float64Array.from(q.steps, s => s.lo),
+    const run = jobs.map(({ q, view, own: mine }) => {
+      const vars = q.steps.map(s => (mine ? s.own : s.var))
+      const total = Math.log((view || q.fair) / q.S0), all = q.steps.reduce((a, s) => a + s.dt, 0), own = vars.map(Math.sqrt)
+      return { q, own, drift: q.steps.map((s, k) => total * s.dt / all - vars[k] / 2), hi: Float64Array.from(q.steps, s => s.hi), lo: Float64Array.from(q.steps, s => s.lo),
         x: new Float64Array(PATHS), how: [0, 0, 0], days: 0 }
     })
     let a = seed >>> 0
@@ -220,13 +223,16 @@
 
   // the same plan for the opposite option: option-price exits keep the same % gain and loss, stock-price exits swap places
   function mirror(i) {
-    const o = { ...i, oSide: i.oSide === 'call' ? 'put' : 'call', oK: i.oKo, oBid: i.oBidO, oAsk: i.oAskO, oIv: NaN }
+    const o = { ...i, oSide: i.oSide === 'call' ? 'put' : 'call', oK: i.oKo, oBid: i.oBidO, oAsk: i.oAskO }
     if (i.oBy === 'stock') { o.oTgt = i.oStp; o.oStp = i.oTgt; if (!(o.oTgt > 0)) o.oTgt = NaN }
     else { o.oTgt = i.oTgt / i.oAsk * i.oAskO; o.oStp = i.oStp / i.oAsk * i.oAskO }
     return o
   }
 
-  const api = { PATHS, SIDES, cdf, price, solveIv, setup, simulate, kellyOver, reach, delta, mirror, addDays, daysTo, weekday, tradingDays }
+  // expected move by expiration and back
+  const em = (S, iv, dte) => S * iv * Math.sqrt(dte / 365), ivFromEm = (S, move, dte) => move / (S * Math.sqrt(dte / 365))
+
+  const api = { em, ivFromEm, PATHS, SIDES, cdf, price, solveIv, setup, simulate, kellyOver, reach, delta, mirror, addDays, daysTo, weekday, tradingDays }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.OptMath = api
 })(typeof window !== 'undefined' ? window : globalThis)
