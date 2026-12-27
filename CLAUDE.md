@@ -18,6 +18,7 @@
   Never add a drift, skew or fill rule that breaks that test. Pay the ask, sell at the bid; a zero or missing quote is refused, never replaced by a mid. Kelly = fastest growth over all simulated results, in units of the average loss.
   Volatility section: `oIv` is NaN = market IV; IV and EM boxes are one number (EM = S x IV x sqrt(DTE / 365)), written by `fillVol`, never into the focused box. A typed IV / EM moves the stock in the user's view only
   (`own` variances); market column and option prices keep the solved IV. If no IV fits the quotes the typed one is used for both and the page says so. IV Rank (`oIvr`) is a note only, by design. `oIvChg` changes both columns.
+  1-year IV low / high (`oIvLo`, `oIvHi`, typed, no history in our data): `OptMath.ivYear` -> rank (a typed `oIvr` wins) and suggested change = (middle - IV now) / 2, applied only by the Use button. Hidden when an earnings move is typed: the engine already drops IV after that night, so a negative `oIvChg` would count it twice (warning).
   An average result under 2 standard errors counts as no edge. Earnings move = one-night jump taken out of the other nights. Side by side = `mirror()` (same % plan, or the two stock prices swapped).
 - The default example is the user's slide ($5,000, 30%, 3 to 1). The slide rounds 6.67% to 7% and quarter Kelly up to 1 contract;
   the page keeps exact numbers (quarter = 0 contracts) on purpose.

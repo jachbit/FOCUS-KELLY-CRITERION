@@ -66,14 +66,14 @@ async function loadChain() {
     inp.oTicker = $('o-ticker').value = sym
     if (!got[0]) {
       chain = null
-      if (fresh) for (const k of ['oSpot', 'oK', 'oBid', 'oAsk', 'oK2', 'oBid2', 'oAsk2', 'oKo', 'oBidO', 'oAskO', 'oTgt', 'oStp', 'oDays', 'oView', 'oEarn', 'oIv', 'oIvr']) inp[k] = NaN
+      if (fresh) for (const k of ['oSpot', 'oK', 'oBid', 'oAsk', 'oK2', 'oBid2', 'oAsk2', 'oKo', 'oBidO', 'oAskO', 'oTgt', 'oStp', 'oDays', 'oView', 'oEarn', 'oIv', 'oIvr', 'oIvLo', 'oIvHi']) inp[k] = NaN
       if (fresh) { inp.oExp = inp.oEarnDate = ''; if (meta && meta.regularMarketPrice > 0) inp.oSpot = cents(meta.regularMarketPrice) }
       status(meta ? `No option chain found for ${sym} near ${dte} days. Index options (SPX, NDX) are not in this source. Type the numbers yourself.` : `No price came back for ${sym}. Check the ticker or try again. Index options (SPX, NDX) are not in this source. You can also type the numbers yourself.`, true)
     } else {
       const c = got[0], spot = cents(meta.regularMarketPrice), exp = OptMath.daysTo(today, c.date)
       chain = { ...c, sym, spot }
       Object.assign(inp, { oSpot: spot, oDte: exp, oExp: c.date, oEarnDate: got[1] ? got[1].date : '', oEarnTime: got[1] ? got[1].time : '' })
-      if (fresh) Object.assign(inp, { oView: NaN, oEarn: NaN, oIv: NaN, oIvr: NaN, oIvChg: 0 })
+      if (fresh) Object.assign(inp, { oView: NaN, oEarn: NaN, oIv: NaN, oIvr: NaN, oIvLo: NaN, oIvHi: NaN, oIvChg: 0 })
       if (fresh || inp.oDays > exp) inp.oDays = Math.max(1, Math.round(exp * 2 / 3))
       const same = !fresh && chain.rows.find(r => Math.abs(r.k - inp.oK) < 0.001 && live(r[leg()]))
       if (isBuy() && same) { takeStrike('oK', same.k); otherStrike(inp.oKo) } else pickStrikes('atm')
@@ -156,15 +156,32 @@ function optForm() {
 
 // ---------- volatility: IV and EM are one number shown two ways; inp.oIv is NaN while the market's own IV is used ----------
 const emMath = (iv, S = inp.oSpot, d = inp.oDte) => `${usd(S, 2)} x ${pct(iv, 1)} x sqrt(${d} / 365) = +/- ${usd(OptMath.em(S, iv, d), 2)}`
-const ivrNote = v => !Number.isFinite(v) || v < 0 || v > 100 ? 'IV Rank: copy it from your broker. It is a guide only and changes no number.'
+const ivrNote = v => !Number.isFinite(v) || v < 0 || v > 100 ? 'IV Rank is a guide only and changes no number.'
   : v >= 50 ? `IV Rank ${num(v)} is high: options cost more than usual. This tends to suit credit spreads, and a drop in IV hurts calls and puts you bought.`
     : v < 25 ? `IV Rank ${num(v)} is low: options cost less than usual. This tends to suit buying calls and puts.` : `IV Rank ${num(v)} is in the middle: no strong lean to buying or selling.`
+const ivYear = q => OptMath.ivYear(q.iv, inp.oIvLo, inp.oIvHi)
+const ivRank = q => { const y = ivYear(q); return Number.isFinite(inp.oIvr) ? inp.oIvr : y ? +y.rank.toFixed(0) : NaN }   // a typed rank wins over the worked-out one
+const rankMath = y => `(${num(y.now, 1)} - ${num(inp.oIvLo)}) / (${num(inp.oIvHi)} - ${num(inp.oIvLo)}) = ${num(y.raw, 0)}${y.raw > 100 ? ', above the high you typed, shown as 100' : y.raw < 0 ? ', below the low you typed, shown as 0' : ''}`
+const points = v => `${v > 0 ? '+' : ''}${num(v, 1)}`
+const chgMath = y => `middle = (${num(inp.oIvLo)} + ${num(inp.oIvHi)}) / 2 = ${num(y.mid, 1)}; (${num(y.mid, 1)} - ${num(y.now, 1)}) / 2 = ${points(y.chg)} points`
+function fillChg(q) {
+  const lo = inp.oIvLo, hi = inp.oIvHi, y = ivYear(q), b = $('o-usechg'), typed = Number.isFinite(lo) || Number.isFinite(hi), n = $('o-chgnote')
+  b.hidden = !y || !!q.J
+  if (q.J) { n.textContent = 'Earnings move typed: it already takes the extra value out after the report, so leave IV change at 0.'; return }
+  if (!y) { n.textContent = !typed ? '' : Number.isFinite(lo) && Number.isFinite(hi) && !(lo > 0 && hi > lo) ? 'The 1-year low must be above 0 and below the high.' : 'Type both the low and the high to see a suggestion.'; return }
+  n.textContent = `Suggested: ${chgMath(y)}. A rule of thumb: IV gets halfway back to its middle by your exit day.${q.eDay ? ' Earnings are near, so IV may stay high until the report and drop after it. An earnings move under Fine-tuning fits better.' : ''}`
+  const on = inp.oIvChg === y.chg
+  b.disabled = on; b.textContent = on ? `\u2713 Using ${points(y.chg)}` : `Use ${points(y.chg)}`
+}
 function fillVol(q) {
   const mine = Number.isFinite(inp.oIv), iv = mine ? inp.oIv / 100 : q.iv, put = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v }   // never write into the box being typed in
   const em = iv > 0 && inp.oSpot > 0 && inp.oDte > 0 ? OptMath.em(inp.oSpot, iv, inp.oDte) : null
   put('o-iv', iv ? +(iv * 100).toFixed(1) : ''); put('o-em', em ? em.toFixed(2) : '')
-  $('o-mktiv').disabled = !mine
-  $('o-ivrnote').textContent = ivrNote(inp.oIvr)
+  $('o-mktiv').disabled = !mine; $('o-mktiv').textContent = mine ? 'Use market IV' : '\u2713 Using market IV'
+  const rank = ivRank(q), y = ivYear(q)
+  put('o-ivr', Number.isFinite(rank) ? rank : '')
+  $('o-ivrnote').textContent = ivrNote(rank) + (y && !Number.isFinite(inp.oIvr) ? ` Math: ${rankMath(y)}.` : '')
+  fillChg(q)
   $('o-volnote').textContent = !q.iv ? 'Filled in from the bid and ask when the numbers above are complete.' : q.noMarketIv ? 'No IV fits these quotes, so yours is used for everything.'
     : `Market: IV ${pct(q.iv, 1)}, EM ${emMath(q.iv)} by expiration.${mine ? ' Yours is used for your view only.' : ' Type over either box to use your own.'}`
 }
@@ -209,6 +226,7 @@ const optWarnings = s => {
   if (wide > 0.1) out.push(`Wide quotes: the bid/ask gap is ${pct(wide, 0)} of the price. Getting out can cost more than shown.`)
   if (chain && chain.sym === inp.oTicker) { const r = chain.rows.find(x => x.k === inp.oK); if (r && r[leg()].oi < 100) out.push(`Thin option: open interest is reported as ${num(r[leg()].oi)}.`) }
   if (q.eDay && !q.J && inp.oEarnDate <= q.exitDate) out.push(`Earnings on ${niceDate(inp.oEarnDate)} fall inside this trade. Type an expected earnings move under Fine-tuning.`)
+  if (q.J && inp.oIvChg < 0 && inp.oEarnDate <= q.exitDate) out.push('The earnings drop may be counted twice: your earnings move already takes it out after the report. Set IV change to 0, or clear the earnings move.')
   if (q.noMarketIv) out.push(`No IV fits these quotes, so the market column uses the IV you typed. It is not the market's own odds.`)
   if (!q.buy) out.push('Early assignment and shares after expiration are not simulated.')
   return out
@@ -247,7 +265,9 @@ function optMathRows(s) {
   rows.push(['Market EM by expiration', `+/- ${usd(OptMath.em(q.S0, q.iv, i.oDte), 2)}`, `${emMath(q.iv, q.S0)}, so ${usd(q.S0 - OptMath.em(q.S0, q.iv, i.oDte), 2)} to ${usd(q.S0 + OptMath.em(q.S0, q.iv, i.oDte), 2)}`])
   if (ownVol(s)) rows.push(['Your IV and EM', `${pct(q.ivOwn, 1)}, +/- ${usd(OptMath.em(q.S0, q.ivOwn, i.oDte), 2)}`, `${emMath(q.ivOwn, q.S0)}; moves the stock in your view, option prices keep the market IV`])
   if (i.oIvChg) rows.push(['IV change', `${i.oIvChg > 0 ? '+' : ''}${num(i.oIvChg)} points`, `option prices go from IV ${pct(q.iv, 1)} to ${pct(Math.max(0, q.iv + i.oIvChg / 100), 1)} by ${niceDate(q.exitDate)}, in both columns`])
-  if (Number.isFinite(i.oIvr)) rows.push(['IV Rank', num(i.oIvr), `${ivrNote(i.oIvr).replace(/^IV Rank \S+ is /, '')} Typed in; changes no number`])
+  const y = ivYear(q), rank = ivRank(q)
+  if (y && !q.J) rows.push(['Suggested IV change', `${points(y.chg)} points`, `${chgMath(y)}; ${i.oIvChg === y.chg ? 'used' : 'not used'}`])
+  if (Number.isFinite(rank)) rows.push(['IV Rank', num(rank), `${Number.isFinite(i.oIvr) ? 'typed in' : rankMath(y)}; ${ivrNote(rank).replace(/^IV Rank \S+ is /, '')} Changes no number`])
   if (q.J) rows.push(['Earnings night', pct(i.oEarn / 100, 1), `typical move typed in, taken out of the other nights so the total still fits the option price`])
   rows.push([`Usual range by ${niceDate(q.exitDate)}`, `+/- ${pct(sd, 1)}`, `about 2 out of 3 paths, ${usd(q.S0 * Math.exp(-sd), 2)} to ${usd(q.S0 * Math.exp(sd), 2)}, over ${plural(q.X, 'trading day')}`])
   if (ownVol(s)) rows.push(['Usual range, your IV', `+/- ${pct(Math.sqrt(q.ownToExit), 1)}`, `${usd(q.S0 * Math.exp(-Math.sqrt(q.ownToExit)), 2)} to ${usd(q.S0 * Math.exp(Math.sqrt(q.ownToExit)), 2)} by the same day`])
@@ -347,7 +367,9 @@ function initOpt() {
   $('o-load').addEventListener('click', loadChain)
   $('o-iv').addEventListener('input', e => { inp.oIv = e.target.value.trim() === '' ? NaN : +e.target.value; renderStudy() })
   $('o-em').addEventListener('input', e => { inp.oIv = e.target.value.trim() === '' ? NaN : +(OptMath.ivFromEm(inp.oSpot, +e.target.value, inp.oDte) * 100).toFixed(6); renderStudy() })
-  for (const id of ['o-iv', 'o-em']) $(id).addEventListener('blur', () => fillVol(OptMath.setup(inp, etToday())))   // an emptied box goes back to the market's number
+  $('o-ivr').addEventListener('input', e => { inp.oIvr = e.target.value.trim() === '' ? NaN : +e.target.value; renderStudy() })
+  $('o-usechg').addEventListener('click', () => { const y = ivYear(OptMath.setup(inp, etToday())); if (y) { inp.oIvChg = y.chg; fillForm(); renderStudy() } })
+  for (const id of ['o-iv', 'o-em', 'o-ivr']) $(id).addEventListener('blur', () => fillVol(OptMath.setup(inp, etToday())))   // an emptied box goes back to the market's number
   $('o-mktiv').addEventListener('click', () => { inp.oIv = NaN; renderStudy() })
   $('o-dte').addEventListener('input', () => { inp.oExp = '' })
   $('o-earn').addEventListener('input', e => { inp.oEarnDate = e.target.value; inp.oEarnTime = ''; renderStudy() })

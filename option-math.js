@@ -232,7 +232,14 @@
   // expected move by expiration and back
   const em = (S, iv, dte) => S * iv * Math.sqrt(dte / 365), ivFromEm = (S, move, dte) => move / (S * Math.sqrt(dte / 365))
 
-  const api = { em, ivFromEm, PATHS, SIDES, cdf, price, solveIv, setup, simulate, kellyOver, reach, delta, mirror, addDays, daysTo, weekday, tradingDays }
+  // IV (as 0.49) against its 1-year low and high in percent: where it sits, and a drift halfway back to the middle. A rule of thumb, not a forecast
+  const ivYear = (iv, lo, hi) => {
+    if (!(iv > 0 && lo > 0 && hi > lo)) return null
+    const now = iv * 100, mid = (lo + hi) / 2, raw = (now - lo) / (hi - lo) * 100
+    return { now, mid, raw, rank: Math.min(100, Math.max(0, raw)), chg: Math.round((mid - now) / 2 * 10) / 10 }
+  }
+
+  const api = { ivYear, em, ivFromEm, PATHS, SIDES, cdf, price, solveIv, setup, simulate, kellyOver, reach, delta, mirror, addDays, daysTo, weekday, tradingDays }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.OptMath = api
 })(typeof window !== 'undefined' ? window : globalThis)

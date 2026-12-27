@@ -6,7 +6,7 @@ const all = s => [...document.querySelectorAll(s)]
 
 let inp = { ...DEFAULTS }
 try { inp = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { /* unreadable save: start from the example */ }
-const OPTIONAL = ['rHave', 'sTrue', 'oView', 'oTgt', 'oStp', 'oDays', 'oIv', 'oIvr', 'oEarn', 'oK2', 'oBid2', 'oAsk2', 'oKo', 'oBidO', 'oAskO']   // may be left blank on purpose
+const OPTIONAL = ['rHave', 'sTrue', 'oView', 'oTgt', 'oStp', 'oDays', 'oIv', 'oIvr', 'oIvLo', 'oIvHi', 'oEarn', 'oK2', 'oBid2', 'oAsk2', 'oKo', 'oBidO', 'oAskO']   // may be left blank on purpose
 for (const k in DEFAULTS) if (typeof DEFAULTS[k] === 'number' && typeof inp[k] !== 'number') inp[k] = OPTIONAL.includes(k) ? NaN : DEFAULTS[k]
 if (!TYPES.some(t => t.key === inp.sType)) inp.sType = DEFAULTS.sType
 let res = null, rres = null, sres = null, tab = 'calc'

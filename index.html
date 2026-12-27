@@ -93,6 +93,7 @@ tr.sel td { background: var(--row-sel); }
 .form details > * + * { margin-top: 8px; }
 .form .hint.neg { color: var(--red); }
 .load { background: #1d4ed8; } button:disabled { cursor: wait; background: var(--panel-2); }
+#o-mktiv:disabled, #o-usechg:disabled { cursor: default; border-color: var(--green); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0; font-size: 13px; color: #fff; font-weight: 700; }
 .legend svg { width: 30px; height: 10px; margin-right: 6px; vertical-align: middle; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; }
@@ -119,7 +120,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
       <div id="hdr-date"></div>
     </div>
     <div class="hdr-btns">
-      <a class="btn" href="FOCUS_Kelly_User_Guide.pdf?v=1.5.0" target="_blank" rel="noopener">User Guide</a>
+      <a class="btn" href="FOCUS_Kelly_User_Guide.pdf?v=1.6.0" target="_blank" rel="noopener">User Guide</a>
       <button type="button" id="pdf">Save PDF</button>
     </div>
   </div>
@@ -279,13 +280,20 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
           <label>EM: Expected Move ($)<input type="number" step="any" min="0" id="o-em"></label>
         </div>
         <span class="hint" id="o-volnote"></span>
-        <button type="button" id="o-mktiv">Use market IV</button>
+        <button type="button" class="load" id="o-mktiv">Use market IV</button>
         <div class="pair">
-          <label>IV Rank (0 to 100)<input type="number" step="any" min="0" max="100" data-f="oIvr"></label>
+          <label>1-year IV low (%)<input type="number" step="any" min="0" data-f="oIvLo"></label>
+          <label>1-year IV high (%)<input type="number" step="any" min="0" data-f="oIvHi"></label>
+        </div>
+        <span class="hint">Optional, copied from your broker. They fill in the IV Rank and suggest an IV change.</span>
+        <div class="pair">
+          <label>IV Rank (0 to 100)<input type="number" step="any" min="0" max="100" id="o-ivr"></label>
           <label>IV change (points)<input type="number" step="any" data-f="oIvChg"></label>
         </div>
         <span class="hint" id="o-ivrnote"></span>
-        <span class="hint">IV change = how far you expect IV to move by your exit day. Example: -5 for calmer prices. This one changes the results.</span>
+        <span class="hint">IV change = how far you expect IV to move by your exit day. 0 = no opinion. This one changes the results.</span>
+        <span class="hint" id="o-chgnote"></span>
+        <button type="button" class="load" id="o-usechg" hidden>Use this</button>
         <h3>3. Your plan</h3>
         <div class="chips">
           <button type="button" class="chip" data-by="option">Option prices</button>
@@ -434,7 +442,8 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
           <li>The page plays out 10,000 stock paths and prices the option along the way, with time decay, the bid/ask gap, overnight gaps and commission.</li>
           <li><b>Market's odds</b>: the option price already holds them, so with no view the trade loses about what it costs to get in and out.</li>
           <li><b>IV and EM</b> are the same thing: EM = stock price x IV x square root of (days / 365). Change one and the other follows. Yours moves the stock in your view only; the market's odds keep the quoted IV.</li>
-          <li><b>IV Rank</b> is a guide you copy from your broker. It does not change any number.</li>
+          <li><b>IV Rank</b> is a guide. Copy it from your broker, or type the 1-year IV low and high and it is worked out. It does not change any number.</li>
+          <li><b>IV change</b> can be suggested from the same low and high: (middle - IV now) / 2, a rule of thumb that IV gets halfway back to normal. If you typed an earnings move, leave it at 0: the page already takes that value out after the report.</li>
           <li><b>Your view</b> is the only edge. If it is wrong, so is the Kelly size. Check the table for half of your move.</li>
         </ul></div>
       <div class="card"><h3>Why use less than Full Kelly?</h3>
@@ -449,6 +458,7 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
       <div class="card"><h3>Privacy</h3>
         <p>No account. Your numbers are saved only in this browser. Load chain sends the ticker and date to our own data helper, which reads public Yahoo and Nasdaq pages. Nothing else you type is sent.</p></div>
       <div class="card"><h3>Version history</h3>
+        <p><b>v1.6.0</b> (2026-12-27): suggested IV change and IV Rank from the 1-year IV low and high; clearer Use market IV button.</p>
         <p><b>v1.5.0</b> (2026-12-27): editable IV, Expected Move and IV Rank for a real option.</p>
         <p><b>v1.4.0</b> (2026-12-27): Trade Study with a real option. Chain by ticker and days, simulated price paths, call and put side by side.</p>
         <p><b>v1.3.0</b> (2026-12-27): Trade Study tab. Four position types, related trades, and a simulation of 1,000 accounts.</p>
@@ -466,9 +476,9 @@ footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border)
 
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jspdf.plugin.autotable.min.js"></script>
-<script src="kelly-math.js?v=1.5.0"></script>
-<script src="option-math.js?v=1.5.0"></script>
-<script src="option-ui.js?v=1.5.0"></script>
-<script src="app.js?v=1.5.0"></script>
+<script src="kelly-math.js?v=1.6.0"></script>
+<script src="option-math.js?v=1.6.0"></script>
+<script src="option-ui.js?v=1.6.0"></script>
+<script src="app.js?v=1.6.0"></script>
 </body>
 </html>

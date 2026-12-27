@@ -18,7 +18,7 @@ const K = require('./kelly-math.js'), D = K.DEFAULTS, {usd, pct, num} = K
 const st = K.TYPES.map(t => ({ t, s: K.study({...D, sType: t.key, ...t.ex}) })), S = st[0].s, sim = w => K.simulate(S, w, 1), whole = v => usd(Math.round(v))
 const simRow = (a, b) => a.map((x, k) => [x.label, whole(x.median), whole(x.low), whole(x.high), pct(x.below, 1), pct(x.halved, 1), whole(b[k].median)])
 const O = require('./option-math.js'), DAY = '2026-12-27', q = O.setup(D, DAY), q2 = O.setup(O.mirror(D), DAY), V = D.oView   // the page's NVDA example
-const [om, ov, pm, pv] = O.simulate([{ q, view: null }, { q, view: V }, { q: q2, view: null }, { q: q2, view: V }], 1), sg = x => (x > 0 ? '+' : '') + pct(x, 1)
+const [om, ov, pm, pv] = O.simulate([{ q, view: null }, { q, view: V }, { q: q2, view: null }, { q: q2, view: V }], 1), y = O.ivYear(q.iv, 35, 55), sg = x => (x > 0 ? '+' : '') + pct(x, 1)
 const half = (x, y) => K.sizeOf(D.oCap, 1, x.unit, y.maxLoss, x.f, K.LEVELS[1]).contracts
 const c = K.calc(D), r = K.reverse(D), h = K.reverse({...D, rHave: 1000, rQty: 1}).have.rows, h2 = K.reverse({...D, rHave: 1000}).have.rows
 console.log(JSON.stringify({
@@ -35,6 +35,7 @@ console.log(JSON.stringify({
     ["Win chance, market's odds", pct(om.p, 1), pct(pm.p, 1)], ["Average result, market's odds", usd(om.ev, 2), usd(pm.ev, 2)],
     [`Win chance, view of ${usd(V)}`, pct(ov.p, 1), pct(pv.p, 1)], [`Average result, view of ${usd(V)}`, usd(ov.ev, 2), usd(pv.ev, 2)], ['Full Kelly with that view', pct(ov.f), pct(pv.f)], ['Contracts at Half Kelly, $10,000', half(ov, q), half(pv, q2)]],
   reach: pct(O.reach(q, V), 1), vol: [['Market IV', pct(q.iv, 1), `the volatility that gives the middle price of ${usd(q.mid, 2)}`], ['EM by expiration', `+/- ${usd(O.em(q.S0, q.iv, D.oDte), 2)}`, `${usd(q.S0, 2)} x ${pct(q.iv, 1)} x sqrt(${D.oDte} / 365)`],
+    ['Suggested IV change, 1-year IV 35% to 55%', `${y.chg} points`, `middle (35 + 55) / 2 = ${y.mid}; (${y.mid} - ${y.now.toFixed(1)}) / 2`], ['IV Rank, same range', y.rank.toFixed(0), `(${y.now.toFixed(1)} - 35) / (55 - 35)`],
     ['IV from a typed EM of $15', pct(O.ivFromEm(q.S0, 15, D.oDte), 1), `$15 / (${usd(q.S0, 2)} x sqrt(${D.oDte} / 365))`]],
   sim: simRow(sim(30), sim(20)),
   h2: h2.map(x => [x.label, x.useWin == null ? 'Not possible' : num(x.useWin, 1) + '%']) }))
@@ -157,7 +158,7 @@ def build():
     sec("TRADE STUDY: USE A REAL OPTION",
         table(["Step", "What you do"], [
             ["1. Find the option", "Type a US stock or ETF ticker and the days to expiration, press Load chain, pick Buy Call, Buy Put or a credit spread, then the strike"],
-            ["2. Volatility", "IV and EM (Expected Move) are filled in and editable. IV Rank is typed from your broker"],
+            ["2. Volatility", "IV and EM (Expected Move) are filled in and editable. The 1-year IV low and high from your broker give the IV Rank and a suggested IV change"],
             ["3. Your plan", "Target, stop and the day you get out. Use option prices or stock prices"],
             ["4. Your view", "The average stock price you expect by that day. Blank = only the market's odds"],
             ["5. Your money", "Risk capital and related trades. Commission and an earnings move are under Fine-tuning"]], [.20, .80]), sp(5),
@@ -174,7 +175,8 @@ def build():
         *bullets("<b>IV and EM are the same thing.</b> Change one and the other follows. Brokers may use a slightly different EM formula; you can type theirs.",
                  "<b>Yours changes only your view.</b> The market's odds and the option prices keep the market IV. <b>Use market IV</b> undoes your number.",
                  "<b>IV Rank is a guide only.</b> 50 or more: options cost more than usual, which tends to suit credit spreads. Under 25: cheaper than usual, which tends to suit buying.",
-                 "<b>IV change</b> is different: it moves the option prices by your exit day, so it changes both columns."))
+                 "<b>IV change</b> is different: it moves the option prices by your exit day, so it changes both columns. The suggestion is a rule of thumb: IV gets halfway back to its 1-year middle. Press Use to apply it.",
+                 "<b>Holding through earnings?</b> Type the earnings move under Fine-tuning and leave IV change at 0. The page already takes that value out after the report."))
 
     sec("EXIT PLAN",
         table(["Exit", "The idea"], [

@@ -196,6 +196,12 @@ t('typed IV / EM: changes only your view, never the market odds or the option pr
   const s = [{ ...SPR, oIv: 25 }, { ...SPR, oIv: 60 }].map(o => O.simulate([{ q: op(o), view: null, own: true }], 5)[0].ev); assert(s[0] > s[1], 'a calmer stock helps the credit spread')
   for (const o of [{ oIv: 0 }, { oIv: 501 }, { oIvr: -1 }, { oIvr: 101 }, { oIvChg: 300 }, { oIv: 10, oEarnDate: '2027-01-06', oEarn: 6 }]) assert(op(o).errors.length, JSON.stringify(o))
 })
+t('1-year IV range: rank and suggested change', () => {
+  const y = O.ivYear(0.493, 35, 55); near(y.mid, 45); near(y.rank, 71.5, 1e-9); assert.strictEqual(y.chg, -2.1)
+  assert.strictEqual(O.ivYear(0.2, 30, 60).rank, 0); assert(O.ivYear(0.2, 30, 60).chg > 0); assert.strictEqual(O.ivYear(0.9, 30, 60).rank, 100)
+  for (const a of [[0.4, NaN, 50], [0.4, 50, 50], [0.4, 60, 50], [0.4, 0, 50], [undefined, 30, 50]]) assert.strictEqual(O.ivYear(...a), null)
+  near(op({}).iv, op({ oIvLo: 35, oIvHi: 55 }).iv); assert(!op({ oIvLo: 60, oIvHi: 50 }).errors.length)   // never blocks or moves the simulation
+})
 t('version matches in every file', () => {
   const read = f => require('fs').readFileSync(__dirname + '/' + f, 'utf8'), h = read('index.html')
   assert(h.includes(`kelly-math.js?v=${K.VERSION}"`) && ['app.js', 'option-math.js', 'option-ui.js'].every(f => h.includes(`${f}?v=${K.VERSION}"`)) && h.includes(`<b>v${K.VERSION}</b>`) && h.includes(`User_Guide.pdf?v=${K.VERSION}"`))
